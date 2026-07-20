@@ -1689,7 +1689,14 @@ void client_reset_mon_tags(Client *c, Monitor *mon, uint32_t newtags) {
 	if (!newtags && mon && !mon->isoverview) {
 		c->tags = mon->tagset[mon->seltags];
 	} else if (!newtags && mon && mon->isoverview) {
-		c->tags = mon->ovbk_current_tagset;
+		// A window spawned in overview joins the workspace of the currently
+		// focused window (so it lands "next to" it), not the workspace that was
+		// active before overview was opened.
+		if (mon->sel && mon->sel != c && !mon->sel->isunglobal &&
+			(mon->sel->tags & TAGMASK))
+			c->tags = get_tags_first_tag(mon->sel->tags);
+		else
+			c->tags = mon->ovbk_current_tagset;
 	} else if (newtags) {
 		c->tags = newtags;
 	} else {
@@ -4901,6 +4908,13 @@ mapnotify(struct wl_listener *listener, void *data) {
 	// make sure the animation is open type
 	c->is_pending_open_animation = true;
 	resize(c, c->geom, 0);
+
+	// If this window was mapped while the overview is open, re-tile its
+	// workspace so it takes a real slot next to the focused window and grab
+	// focus (the overview camera then scrolls that row to center it).
+	if (c->mon && c->mon->isoverview)
+		overview_place_new_client(c);
+
 	printstatus(IPC_WATCH_ARRANGGE);
 }
 

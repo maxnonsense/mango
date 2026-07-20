@@ -2,19 +2,26 @@
 //
 // Every workspace (tag) occupies its own horizontal line, stacked vertically.
 // Every window keeps its real size and position (from overview_backup_geom),
-// only scaled down. A single global camera is centered on the focused window,
-// so we see the focused window in the middle with its neighbours and the
-// adjacent workspaces peeking in from the sides / above / below.
+// only scaled down.
 //
-// A virtual point P maps to the screen as:
-//     screen = screen_center + (P - focused_center) * zoom
-// where the focused window's center is the camera anchor. Workspaces are
-// stacked in virtual space by offsetting each window's Y by
-//     (row - focus_row) * row_stride
-// with row = 1-based workspace index of the window.
+// The camera has two independent parts:
+//   * Vertical: the focused workspace's band is centered on screen; other
+//     workspaces sit above/below by (row - focus_row) * row_stride. This only
+//     depends on WHICH workspace is focused, not which window inside it, so a
+//     horizontal focus move never shifts anything vertically.
+//   * Horizontal: each workspace row is scrolled independently to center its
+//     own active window (its most-recently-focused window, from the focus
+//     stack). Switching focus horizontally therefore scrolls ONLY the current
+//     workspace; every other workspace stays perfectly still.
+//
+// A window's top-left corner (real_x, virt_y) maps to the screen as:
+//     screen_x = screen_center_x + (real_x - row_anchor_x[row]) * zoom
+//     screen_y = screen_center_y + (virt_y - band_center_y)     * zoom
 
-// Pick the camera anchor: the focused client on this monitor, or the first
-// visible client as a fallback.
+#define OV_MAX_ROWS 16
+
+// Pick the focused client on this monitor, or the first visible one as a
+// fallback (used only to decide which workspace row is centered).
 static Client *overview_anchor_client(Monitor *m) {
 	if (m->sel && m->sel->mon == m && VISIBLEON(m->sel, m) &&
 		!m->sel->isunglobal && !client_is_x11_popup(m->sel))
@@ -43,23 +50,37 @@ void overview_niri(Monitor *m) {
 		(float)m->w.height * (1.0f + config.overview_row_gap_ratio);
 
 	Client *anchor = overview_anchor_client(m);
+	int focus_row = anchor ? (int)get_tags_first_tag_num(anchor->tags) : 1;
 
-	int focus_row = 1;
-	float anchor_cx, anchor_cy;
-	if (anchor) {
-		focus_row = (int)get_tags_first_tag_num(anchor->tags);
-		anchor_cx =
-			anchor->overview_backup_geom.x + anchor->overview_backup_geom.width / 2.0f;
-		anchor_cy = anchor->overview_backup_geom.y +
-					anchor->overview_backup_geom.height / 2.0f;
-	} else {
-		anchor_cx = m->w.x + m->w.width / 2.0f;
-		anchor_cy = m->w.y + m->w.height / 2.0f;
+	// Per-row horizontal anchor = center-x of that row's active window. Walk the
+	// focus stack (most-recently-focused first) so each row's anchor is the last
+	// window that was focused there; this is stable while another row scrolls.
+	float row_anchor_x[OV_MAX_ROWS];
+	bool row_has_anchor[OV_MAX_ROWS] = {false};
+	Client *fc;
+	wl_list_for_each(fc, &fstack, flink) {
+		if (fc->mon != m)
+			continue;
+		if (!VISIBLEON(fc, m) || fc->isunglobal || client_is_x11_popup(fc))
+			continue;
+		int r = (int)get_tags_first_tag_num(fc->tags);
+		if (r < 1 || r >= OV_MAX_ROWS || row_has_anchor[r])
+			continue;
+		row_anchor_x[r] = fc->overview_backup_geom.x +
+						  fc->overview_backup_geom.width / 2.0f;
+		row_has_anchor[r] = true;
+	}
+	// The focused window is always its row's anchor (keeps it centered).
+	if (anchor && focus_row >= 1 && focus_row < OV_MAX_ROWS) {
+		row_anchor_x[focus_row] = anchor->overview_backup_geom.x +
+								  anchor->overview_backup_geom.width / 2.0f;
+		row_has_anchor[focus_row] = true;
 	}
 
-	// The focused window's row is the reference line (offset 0).
 	float screen_cx = m->w.x + m->w.width / 2.0f;
 	float screen_cy = m->w.y + m->w.height / 2.0f;
+	// Vertical anchor: the center of the focused workspace's band (row offset 0).
+	float band_center_y = m->w.y + m->w.height / 2.0f;
 
 	Client *c;
 	wl_list_for_each(c, &clients, link) {
@@ -76,15 +97,17 @@ void overview_niri(Monitor *m) {
 		}
 
 		int row = (int)get_tags_first_tag_num(c->tags);
+		float anchor_x = (row >= 1 && row < OV_MAX_ROWS && row_has_anchor[row])
+							 ? row_anchor_x[row]
+							 : c->overview_backup_geom.x + w / 2.0f;
 
-		// Virtual (real, workspace-stacked) top-left corner.
+		// Virtual top-left corner: real x, real y shifted by the row's band.
 		float real_x = c->overview_backup_geom.x;
-		float real_y = c->overview_backup_geom.y +
+		float virt_y = c->overview_backup_geom.y +
 					   (float)(row - focus_row) * row_stride;
 
-		// Apply the camera transform to the top-left corner and scale the size.
-		float x_scaled = screen_cx + (real_x - anchor_cx) * zoom;
-		float y_scaled = screen_cy + (real_y - anchor_cy) * zoom;
+		float x_scaled = screen_cx + (real_x - anchor_x) * zoom;
+		float y_scaled = screen_cy + (virt_y - band_center_y) * zoom;
 		float w_scaled = w * zoom;
 		float h_scaled = h * zoom;
 
@@ -97,6 +120,81 @@ void overview_niri(Monitor *m) {
 
 		client_tile_resize(c, box, 0);
 	}
+}
+
+// Recompute the real (non-overview) tiled geometry for every window on `tagmask`
+// and store it back into their overview_backup_geom. Used when a window is added
+// while in overview so the whole workspace re-tiles with the newcomer included,
+// instead of the newcomer overlapping the frozen backups. Runs the real layout
+// in a temporary single-tag, non-overview context; nothing is rendered in
+// between, so the subsequent overview arrange overwrites the transient geoms
+// before the next frame.
+void overview_reflow_tag(Monitor *m, uint32_t tagmask) {
+	uint32_t tagidx = get_tags_first_tag_num(tagmask);
+	if (tagidx < 1)
+		return;
+
+	int32_t save_ov = m->isoverview;
+	uint32_t save_ts0 = m->tagset[0], save_ts1 = m->tagset[1];
+	uint32_t save_seltags = m->seltags;
+	uint32_t save_curtag = m->pertag->curtag;
+
+	m->isoverview = 0;
+	m->seltags = 0;
+	m->tagset[0] = tagmask & TAGMASK;
+	m->pertag->curtag = tagidx;
+
+	// Seed the layout from each window's real geometry (existing windows have it
+	// in overview_backup_geom; the freshly-mapped one keeps its current geom).
+	Client *tc;
+	wl_list_for_each(tc, &clients, link) {
+		if (tc->mon == m && (tc->tags & tagmask) && !tc->isunglobal &&
+			!tc->isfloating && !client_is_x11_popup(tc) &&
+			tc->overview_backup_geom.width > 0 &&
+			tc->overview_backup_geom.height > 0) {
+			tc->geom = tc->overview_backup_geom;
+		}
+	}
+
+	pre_caculate_before_arrange(m, false, false, true);
+	if (m->pertag->ltidxs[tagidx]->arrange)
+		m->pertag->ltidxs[tagidx]->arrange(m);
+
+	// Capture the fresh real slots back into the overview backups.
+	wl_list_for_each(tc, &clients, link) {
+		if (tc->mon == m && (tc->tags & tagmask) && !tc->isunglobal &&
+			!tc->isfloating && !client_is_x11_popup(tc)) {
+			tc->overview_backup_geom = tc->geom;
+		}
+	}
+
+	m->isoverview = save_ov;
+	m->tagset[0] = save_ts0;
+	m->tagset[1] = save_ts1;
+	m->seltags = save_seltags;
+	m->pertag->curtag = save_curtag;
+}
+
+// Place a window that was just mapped while the overview is open: give it the
+// same per-window overview state the others got on entry, re-tile its (the
+// focused window's) workspace so it lands in a real slot next to its
+// neighbours, then focus it so the camera scrolls that row to center it.
+void overview_place_new_client(Client *c) {
+	Monitor *m = c->mon;
+	if (!m || !m->isoverview || c->isfloating || c->isunglobal ||
+		client_is_unmanaged(c) || client_is_x11_popup(c))
+		return;
+
+	c->overview_isfloatingbak = 0;
+	c->animation.overining = true;
+	c->overview_backup_bw = c->bw = c->isnoborder ? 0 : config.borderpx;
+	client_set_tiled(c, WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT |
+							WLR_EDGE_RIGHT);
+
+	overview_reflow_tag(m, c->tags);
+
+	focusclient(c, 1);
+	arrange(m, false, false);
 }
 
 void create_jump_hints(Monitor *m) {
