@@ -1,6 +1,11 @@
 #include "wlr/util/log.h"
 
 static inline bool client_is_ignore_output_clip(Client *c) {
+	// In overview the zoom-out camera intentionally moves windows past the
+	// monitor edges; never clip/hide them against the output there, otherwise
+	// scroller-tiled windows get sliced or disabled when off-screen.
+	if (c->mon && c->mon->isoverview)
+		return true;
 	return c == grabc || (!ISSCROLLTILED(c) && !c->animation.tagining &&
 						  !c->animation.tagouting);
 }
@@ -1331,7 +1336,10 @@ void resize(Client *c, struct wlr_box geo, int32_t interact) {
 		(interact || c->isfloating || c->isfullscreen) ? &sgeom : &c->mon->w;
 	struct wlr_box clip;
 
-	if (is_scroller_layout(c->mon) && (!c->isfloating || c == grabc)) {
+	if (c->mon->isoverview ||
+		(is_scroller_layout(c->mon) && (!c->isfloating || c == grabc))) {
+		// In overview we deliberately push windows off-screen (zoom-out camera),
+		// so skip applybounds which would clamp them back to the monitor edge.
 		c->geom = geo;
 		c->geom.width = MANGO_MAX(1 + 2 * (int32_t)c->bw, c->geom.width);
 		c->geom.height = MANGO_MAX(1 + 2 * (int32_t)c->bw, c->geom.height);

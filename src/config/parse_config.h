@@ -274,6 +274,9 @@ typedef struct {
 
 	int32_t overviewgappi;
 	int32_t overviewgappo;
+	float overview_zoom;			 /* niri overview zoom-out scale factor */
+	float overview_row_gap_ratio;	 /* vertical gap between workspace lines,
+										as a fraction of monitor height */
 	uint32_t cursor_hide_timeout;
 	uint32_t cursor_hide_on_keypress;
 
@@ -1768,6 +1771,10 @@ bool parse_option(Config *config, char *key, char *value) {
 		config->overviewgappi = atoi(value);
 	} else if (strcmp(key, "overviewgappo") == 0) {
 		config->overviewgappo = atoi(value);
+	} else if (strcmp(key, "overview_zoom") == 0) {
+		config->overview_zoom = atof(value);
+	} else if (strcmp(key, "overview_row_gap_ratio") == 0) {
+		config->overview_row_gap_ratio = atof(value);
 	} else if (strcmp(key, "cursor_hide_timeout") == 0) {
 		config->cursor_hide_timeout = atoi(value);
 	} else if (strcmp(key, "cursor_hide_on_keypress") == 0) {
@@ -3547,6 +3554,9 @@ void override_config(void) {
 	config.ov_no_resize = CLAMP_INT(config.ov_no_resize, 0, 1);
 	config.overviewgappi = CLAMP_INT(config.overviewgappi, 0, 1000);
 	config.overviewgappo = CLAMP_INT(config.overviewgappo, 0, 1000);
+	config.overview_zoom = CLAMP_FLOAT(config.overview_zoom, 0.1f, 1.0f);
+	config.overview_row_gap_ratio =
+		CLAMP_FLOAT(config.overview_row_gap_ratio, 0.0f, 2.0f);
 	config.xwayland_persistence = CLAMP_INT(config.xwayland_persistence, 0, 1);
 	config.syncobj_enable = CLAMP_INT(config.syncobj_enable, 0, 1);
 	config.drag_tile_refresh_interval =
@@ -3768,6 +3778,8 @@ void set_value_default() {
 	config.group_bar_height = 50;
 	config.overviewgappi = 5;
 	config.overviewgappo = 30;
+	config.overview_zoom = 0.5f;
+	config.overview_row_gap_ratio = 0.1f;
 	config.cursor_hide_timeout = 0;
 	config.cursor_hide_on_keypress = 0;
 

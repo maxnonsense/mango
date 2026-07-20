@@ -4105,6 +4105,18 @@ void focusclient(Client *c, int32_t lift) {
 			arrange(selmon, false, false);
 		}
 
+		// In overview, re-run the layout so the zoom-out camera re-centers on
+		// the newly focused window. The guard prevents re-entrancy: arrange()
+		// ends with motionnotify(0,...) whose sloppyfocus path requires time!=0,
+		// so it cannot recurse back here, but stay defensive regardless.
+		static bool overview_refocusing = false;
+		if (selmon->isoverview && selmon->prevsel != c &&
+			!overview_refocusing) {
+			overview_refocusing = true;
+			arrange(selmon, false, false);
+			overview_refocusing = false;
+		}
+
 		// change border color
 		c->isurgent = 0;
 	}
