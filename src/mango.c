@@ -6682,6 +6682,15 @@ uint32_t want_restore_fullscreen(Client *target_client) {
 
 void overview_backup_surface(Client *c) {
 
+	// Live overview: keep and scale the LIVE surface (so content keeps updating)
+	// only for windows on the workspace that was active when overview opened.
+	// Those windows are currently mapped and have an up-to-date, real-size
+	// buffer. Windows on other workspaces were hidden and have no fresh buffer,
+	// so scaling their live surface renders garbage -- snapshot those instead.
+	if (config.overview_live && c->mon &&
+		(c->tags & c->mon->ovbk_current_tagset))
+		return;
+
 	if (c->overview_scene_surface) {
 		return;
 	}

@@ -10,6 +10,15 @@ static inline bool client_is_ignore_output_clip(Client *c) {
 						  !c->animation.tagouting);
 }
 
+// True when this window should be shown in overview by scaling its LIVE surface
+// (niri-style: content keeps updating), rather than a frozen snapshot. Requires
+// the no-resize path (window keeps its real size; only the buffer is scaled) and
+// no snapshot to have been taken.
+static inline bool client_is_live_overview(Client *c) {
+	return c && c->mon && c->mon->isoverview && config.overview_live &&
+		   config.ov_no_resize && !c->overview_scene_surface;
+}
+
 static inline struct ivec2 compute_edge_offsets(Client *c) {
 	struct ivec2 offsets = {0};
 	if (client_is_ignore_output_clip(c))
@@ -289,6 +298,41 @@ void scene_buffer_apply_overview_effect(struct wlr_scene_buffer *buffer,
 	wlr_scene_buffer_set_corner_radii(buffer, buffer_data->corner_location);
 }
 
+// Scale the LIVE surface tree of an overview window down to the overview box.
+// Mirrors scene_buffer_apply_overview_effect but reads the live surface size
+// instead of snapshot metadata, so every new frame (video, terminal output,
+// animation) is rendered scaled and stays live.
+void scene_buffer_apply_live_overview_effect(struct wlr_scene_buffer *buffer,
+											 int32_t sx, int32_t sy, void *data) {
+	BufferData *buffer_data = (BufferData *)data;
+
+	struct wlr_scene_surface *scene_surface =
+		wlr_scene_surface_try_from_buffer(buffer);
+	if (scene_surface == NULL)
+		return;
+
+	struct wlr_surface *surface = scene_surface->surface;
+	bool is_subsurface =
+		wlr_subsurface_try_from_wlr_surface(surface) != NULL;
+
+	if (is_subsurface) {
+		int32_t sw = surface->current.width * buffer_data->width_scale;
+		int32_t sh = surface->current.height * buffer_data->height_scale;
+		if (sw > 0 && sh > 0)
+			wlr_scene_buffer_set_dest_size(buffer, sw, sh);
+		return;
+	}
+
+	if (buffer_data->width > 0 && buffer_data->height > 0)
+		wlr_scene_buffer_set_dest_size(buffer, buffer_data->width,
+									   buffer_data->height);
+
+	if (wlr_xdg_popup_try_from_wlr_surface(surface) != NULL)
+		return;
+
+	wlr_scene_buffer_set_corner_radii(buffer, buffer_data->corner_location);
+}
+
 void buffer_set_effect(Client *c, BufferData data) {
 	if (!c || c->iskilling)
 		return;
@@ -310,6 +354,10 @@ void buffer_set_effect(Client *c, BufferData data) {
 	if (c->overview_scene_surface)
 		wlr_scene_node_for_each_buffer(
 			&c->scene_surface->node, scene_buffer_apply_overview_effect, &data);
+	else if (client_is_live_overview(c))
+		wlr_scene_node_for_each_buffer(&c->scene_surface->node,
+									   scene_buffer_apply_live_overview_effect,
+									   &data);
 	else
 		wlr_scene_node_for_each_buffer(&c->scene_surface->node,
 									   scene_buffer_apply_effect, &data);
@@ -958,7 +1006,8 @@ void client_apply_clip(Client *c, float factor) {
 	struct fx_corner_radii current_corner_location =
 		set_client_corner_location(c);
 
-	if (!config.animations && !c->overview_scene_surface) {
+	if (!config.animations && !c->overview_scene_surface &&
+		!client_is_live_overview(c)) {
 		c->animation.running = false;
 		c->need_output_flush = false;
 		c->animainit_geom = c->current = c->pending = c->animation.current =
@@ -1030,7 +1079,10 @@ void client_apply_clip(Client *c, float factor) {
 	if (!should_render_client_surface)
 		return;
 
-	if (!c->overview_scene_surface)
+	// In live overview we scale the real-size surface down to the box, so we
+	// must NOT clip it to the (small) box size — that would crop the content
+	// instead of scaling it.
+	if (!c->overview_scene_surface && !client_is_live_overview(c))
 		wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, &clip_box);
 
 	int32_t actual_surface_width =
@@ -1046,7 +1098,8 @@ void client_apply_clip(Client *c, float factor) {
 	buffer_data.height = clip_box.height;
 	buffer_data.corner_location = current_corner_location;
 
-	if (factor == 1.0 && !c->overview_scene_surface) {
+	if (factor == 1.0 && !c->overview_scene_surface &&
+		!client_is_live_overview(c)) {
 		buffer_data.width_scale = 1.0;
 		buffer_data.height_scale = 1.0;
 	} else {
@@ -1604,8 +1657,15 @@ bool client_draw_frame(Client *c) {
 	if (!c || !client_surface(c)->mapped)
 		return false;
 
-	if (!c->need_output_flush)
+	if (!c->need_output_flush) {
+		// In live overview the surface keeps its real size and is scaled via the
+		// scene buffer's dest size. That dest size is reset whenever the client
+		// commits a new frame (video, a redraw when first shown), so re-apply
+		// the scaling on every rendered frame to keep the content scaled.
+		if (client_is_live_overview(c))
+			client_apply_clip(c, 1.0);
 		return client_apply_focus_opacity(c);
+	}
 
 	if (config.animations && c->animation.running) {
 		need_next_tick = true;

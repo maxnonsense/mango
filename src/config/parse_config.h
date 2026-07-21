@@ -277,6 +277,9 @@ typedef struct {
 	float overview_zoom;			 /* niri overview zoom-out scale factor */
 	float overview_row_gap_ratio;	 /* vertical gap between workspace lines,
 										as a fraction of monitor height */
+	int32_t overview_live;			 /* 1: scale the live surface in overview so
+										content keeps updating (niri-style);
+										0: use a frozen snapshot */
 	uint32_t cursor_hide_timeout;
 	uint32_t cursor_hide_on_keypress;
 
@@ -1775,6 +1778,8 @@ bool parse_option(Config *config, char *key, char *value) {
 		config->overview_zoom = atof(value);
 	} else if (strcmp(key, "overview_row_gap_ratio") == 0) {
 		config->overview_row_gap_ratio = atof(value);
+	} else if (strcmp(key, "overview_live") == 0) {
+		config->overview_live = atoi(value);
 	} else if (strcmp(key, "cursor_hide_timeout") == 0) {
 		config->cursor_hide_timeout = atoi(value);
 	} else if (strcmp(key, "cursor_hide_on_keypress") == 0) {
@@ -3557,6 +3562,7 @@ void override_config(void) {
 	config.overview_zoom = CLAMP_FLOAT(config.overview_zoom, 0.1f, 1.0f);
 	config.overview_row_gap_ratio =
 		CLAMP_FLOAT(config.overview_row_gap_ratio, 0.0f, 2.0f);
+	config.overview_live = CLAMP_INT(config.overview_live, 0, 1);
 	config.xwayland_persistence = CLAMP_INT(config.xwayland_persistence, 0, 1);
 	config.syncobj_enable = CLAMP_INT(config.syncobj_enable, 0, 1);
 	config.drag_tile_refresh_interval =
@@ -3780,6 +3786,7 @@ void set_value_default() {
 	config.overviewgappo = 30;
 	config.overview_zoom = 0.5f;
 	config.overview_row_gap_ratio = 0.1f;
+	config.overview_live = 1;
 	config.cursor_hide_timeout = 0;
 	config.cursor_hide_on_keypress = 0;
 
