@@ -832,6 +832,7 @@ static void warp_cursor_to_selmon(Monitor *m);
 uint32_t want_restore_fullscreen(Client *target_client);
 static void overview_restore(Client *c, const Arg *arg);
 static void overview_backup(Client *c);
+static void overview_reflow_all(Monitor *m);
 static void set_minimized(Client *c);
 
 static void show_scratchpad(Client *c);
@@ -4863,7 +4864,13 @@ mapnotify(struct wl_listener *listener, void *data) {
 	wlr_scene_node_lower_to_bottom(&c->shield->node);
 	wlr_scene_node_set_enabled(&c->shield->node, false);
 
-	if (config.new_is_master && selmon && !is_scroller_layout(selmon))
+	if (selmon && selmon->isoverview && selmon->sel &&
+		selmon->sel->mon == selmon && !selmon->sel->isunglobal &&
+		!client_is_x11_popup(selmon->sel))
+		// In overview, spawn right after the currently focused window instead of
+		// at the master/beginning slot.
+		wl_list_insert(&selmon->sel->link, &c->link);
+	else if (config.new_is_master && selmon && !is_scroller_layout(selmon))
 		// tile at the top
 		wl_list_insert(&clients, &c->link); // 新窗口是master,头部入栈
 	else if (selmon && is_scroller_layout(selmon) &&

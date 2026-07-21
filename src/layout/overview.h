@@ -123,13 +123,17 @@ void overview_niri(Monitor *m) {
 }
 
 // Recompute the real (non-overview) tiled geometry for every window on `tagmask`
-// and store it back into their overview_backup_geom. Used when a window is added
-// while in overview so the whole workspace re-tiles with the newcomer included,
-// instead of the newcomer overlapping the frozen backups. Runs the real layout
-// in a temporary single-tag, non-overview context; nothing is rendered in
-// between, so the subsequent overview arrange overwrites the transient geoms
-// before the next frame.
-void overview_reflow_tag(Monitor *m, uint32_t tagmask) {
+// and store it back into their overview_backup_geom, so the overview always
+// shows each workspace in its true tiled layout (never stale/overlapping slots).
+// Runs the real layout in a temporary single-tag, non-overview context; nothing
+// is rendered in between, so the subsequent overview arrange overwrites the
+// transient geoms before the next frame.
+//
+// seed_from_backup: when true, seed the layout from each window's
+// overview_backup_geom (used mid-overview, where c->geom already holds the
+// scaled overview position); when false, seed from the live c->geom (used on
+// overview entry, where c->geom still holds the real position).
+void overview_reflow_tag(Monitor *m, uint32_t tagmask, bool seed_from_backup) {
 	uint32_t tagidx = get_tags_first_tag_num(tagmask);
 	if (tagidx < 1)
 		return;
@@ -144,15 +148,15 @@ void overview_reflow_tag(Monitor *m, uint32_t tagmask) {
 	m->tagset[0] = tagmask & TAGMASK;
 	m->pertag->curtag = tagidx;
 
-	// Seed the layout from each window's real geometry (existing windows have it
-	// in overview_backup_geom; the freshly-mapped one keeps its current geom).
 	Client *tc;
-	wl_list_for_each(tc, &clients, link) {
-		if (tc->mon == m && (tc->tags & tagmask) && !tc->isunglobal &&
-			!tc->isfloating && !client_is_x11_popup(tc) &&
-			tc->overview_backup_geom.width > 0 &&
-			tc->overview_backup_geom.height > 0) {
-			tc->geom = tc->overview_backup_geom;
+	if (seed_from_backup) {
+		wl_list_for_each(tc, &clients, link) {
+			if (tc->mon == m && (tc->tags & tagmask) && !tc->isunglobal &&
+				!tc->isfloating && !client_is_x11_popup(tc) &&
+				tc->overview_backup_geom.width > 0 &&
+				tc->overview_backup_geom.height > 0) {
+				tc->geom = tc->overview_backup_geom;
+			}
 		}
 	}
 
@@ -175,6 +179,26 @@ void overview_reflow_tag(Monitor *m, uint32_t tagmask) {
 	m->pertag->curtag = save_curtag;
 }
 
+// Reflow every workspace that has tiled windows, so on overview entry all
+// windows sit in their true tiled positions regardless of how their geometry
+// came to be (e.g. windows moved onto a tag that was never viewed/tiled). This
+// is idempotent for already-correctly-tiled workspaces.
+void overview_reflow_all(Monitor *m) {
+	bool done[OV_MAX_ROWS] = {false};
+	Client *c;
+	wl_list_for_each(c, &clients, link) {
+		if (c->mon != m || c->isunglobal || c->isfloating ||
+			client_is_x11_popup(c) || c->isminimized ||
+			!client_surface(c)->mapped)
+			continue;
+		int r = (int)get_tags_first_tag_num(c->tags);
+		if (r < 1 || r >= OV_MAX_ROWS || done[r])
+			continue;
+		done[r] = true;
+		overview_reflow_tag(m, get_tags_first_tag(c->tags), false);
+	}
+}
+
 // Place a window that was just mapped while the overview is open: give it the
 // same per-window overview state the others got on entry, re-tile its (the
 // focused window's) workspace so it lands in a real slot next to its
@@ -191,7 +215,7 @@ void overview_place_new_client(Client *c) {
 	client_set_tiled(c, WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT |
 							WLR_EDGE_RIGHT);
 
-	overview_reflow_tag(m, c->tags);
+	overview_reflow_tag(m, c->tags, true);
 
 	focusclient(c, 1);
 	arrange(m, false, false);

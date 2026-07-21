@@ -1888,6 +1888,10 @@ int32_t toggleoverview(const Arg *arg) {
 			wlr_cursor_set_xcursor(cursor, cursor_mgr, "default");
 		}
 
+		// Re-tile every workspace first so each window is captured at its true
+		// tiled position (not a stale slot from a tag that was never viewed).
+		overview_reflow_all(selmon);
+
 		wl_list_for_each(c, &clients, link) {
 			if (c && c->mon == selmon && !client_is_unmanaged(c) &&
 				!client_is_x11_popup(c) && !c->isunglobal && !c->isminimized &&
