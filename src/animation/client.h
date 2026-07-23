@@ -10,6 +10,11 @@ static inline bool client_is_ignore_output_clip(Client *c) {
 						  !c->animation.tagouting);
 }
 
+// Set while overview_reflow_tag() is recomputing a workspace's tiled geometry.
+// During that pass we want the layout's computed geometry but must not send
+// resize requests to clients (see resize()).
+static bool overview_reflowing = false;
+
 // True when this window should be shown in overview by scaling its LIVE surface
 // (niri-style: content keeps updating), rather than a frozen snapshot. Requires
 // the no-resize path (window keeps its real size; only the buffer is scaled) and
@@ -1446,7 +1451,11 @@ void resize(Client *c, struct wlr_box geo, int32_t interact) {
 		c->fake_no_border = true;
 	}
 
-	if (!c->mon->isoverview || !config.ov_no_resize)
+	// While reflowing a workspace for the overview we only want the computed
+	// geometry, never an actual resize request: asking a hidden client to resize
+	// leaves it with a stale/undrawn buffer, which then renders blank or garbled
+	// when the overview scales its live surface.
+	if ((!c->mon->isoverview || !config.ov_no_resize) && !overview_reflowing)
 		c->configure_serial = client_set_size(c, c->geom.width - 2 * c->bw,
 											  c->geom.height - 2 * c->bw);
 

@@ -160,9 +160,11 @@ void overview_reflow_tag(Monitor *m, uint32_t tagmask, bool seed_from_backup) {
 		}
 	}
 
+	overview_reflowing = true;
 	pre_caculate_before_arrange(m, false, false, true);
 	if (m->pertag->ltidxs[tagidx]->arrange)
 		m->pertag->ltidxs[tagidx]->arrange(m);
+	overview_reflowing = false;
 
 	// Capture the fresh real slots back into the overview backups.
 	wl_list_for_each(tc, &clients, link) {
