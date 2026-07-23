@@ -1084,11 +1084,27 @@ void client_apply_clip(Client *c, float factor) {
 	if (!should_render_client_surface)
 		return;
 
-	// In live overview we scale the real-size surface down to the box, so we
-	// must NOT clip it to the (small) box size — that would crop the content
-	// instead of scaling it.
-	if (!c->overview_scene_surface && !client_is_live_overview(c))
+	if (client_is_live_overview(c)) {
+		// The live surface keeps its real size and is scaled by the buffer's
+		// dest size, so clipping it to the (small) box would crop the content
+		// instead of scaling it. Reset the clip to the whole surface: skipping
+		// the call entirely would leave behind the shrinking clip that the
+		// tag-out animation applied when the window was hidden, which is what
+		// made windows from other workspaces show up blank or sliced.
+		struct wlr_box full_clip = {
+			.x = geometry.x,
+			.y = geometry.y,
+			.width = geometry.width,
+			.height = geometry.height,
+		};
+		if (client_is_x11(c)) {
+			full_clip.x = 0;
+			full_clip.y = 0;
+		}
+		wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, &full_clip);
+	} else if (!c->overview_scene_surface) {
 		wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, &clip_box);
+	}
 
 	int32_t actual_surface_width =
 		geometry.width - surface_clip_offset.x - surface_clip_offset.width;
