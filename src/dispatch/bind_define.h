@@ -6,7 +6,7 @@ int32_t bind_to_view(const Arg *arg) {
 	if (config.view_current_to_back && selmon->pertag->curtag &&
 		(target & TAGMASK) == (selmon->tagset[selmon->seltags])) {
 		if (selmon->pertag->prevtag)
-			target = 1 << (selmon->pertag->prevtag - 1);
+			target = 1u << (selmon->pertag->prevtag - 1);
 		else
 			target = 0;
 	}
@@ -16,15 +16,9 @@ int32_t bind_to_view(const Arg *arg) {
 		return 0;
 	}
 
-	if ((int32_t)target == INT_MIN && selmon->pertag->curtag == 0) {
-		if (config.view_current_to_back && selmon->pertag->prevtag)
-			target = 1 << (selmon->pertag->prevtag - 1);
-		else
-			target = 0;
-	}
-
-	if (target == 0 || (int32_t)target == INT_MIN) {
-		view(&(Arg){.ui = ~0 & TAGMASK, .i = arg->i}, false);
+	// target == 0 (e.g. view,0) means "view all tags".
+	if (target == 0) {
+		view(&(Arg){.ui = ~0u & TAGMASK, .i = arg->i}, false);
 	} else {
 		view(&(Arg){.ui = target, .i = arg->i}, true);
 	}
@@ -1340,7 +1334,7 @@ int32_t tagtoleft(const Arg *arg) {
 		if (target == 0) {
 			if (!config.tag_carousel)
 				return 0;
-			target = (1 << (LENGTH(tags) - 1)) & TAGMASK;
+			target = (1u << (LENGTH(tags) - 1)) & TAGMASK;
 			selmon->carousel_anim_dir = -1;
 		}
 
@@ -1558,10 +1552,13 @@ int32_t toggletag(const Arg *arg) {
 	if (!sel)
 		return 0;
 
-	if ((int32_t)arg->ui == INT_MIN && sel->tags != (~0 & TAGMASK)) {
-		newtags = ~0 & TAGMASK;
-	} else if ((int32_t)arg->ui == INT_MIN && sel->tags == (~0 & TAGMASK)) {
-		newtags = 1 << (sel->mon->pertag->curtag - 1);
+	// ui == 0 means "toggle all tags" (e.g. bound as toggletag,0): make the
+	// window sticky across every tag, or, if it already is, drop it back to the
+	// current tag.
+	if (arg->ui == 0 && sel->tags != (~0u & TAGMASK)) {
+		newtags = ~0u & TAGMASK;
+	} else if (arg->ui == 0 && sel->tags == (~0u & TAGMASK)) {
+		newtags = 1u << (sel->mon->pertag->curtag - 1);
 	} else {
 		newtags = sel->tags ^ (arg->ui & TAGMASK);
 	}
@@ -1614,7 +1611,7 @@ int32_t viewtoleft(const Arg *arg) {
 	if (target == 0) {
 		if (!config.tag_carousel)
 			return 0;
-		target = (1 << (LENGTH(tags) - 1)) & TAGMASK;
+		target = (1u << (LENGTH(tags) - 1)) & TAGMASK;
 		selmon->carousel_anim_dir = -1;
 	}
 
@@ -1683,7 +1680,7 @@ int32_t viewtoleft_have_client(const Arg *arg) {
 	if (found) {
 		if (wrapped)
 			selmon->carousel_anim_dir = -1;
-		view(&(Arg){.ui = (1 << (n - 1)) & TAGMASK, .i = arg->i}, true);
+		view(&(Arg){.ui = (1u << (n - 1)) & TAGMASK, .i = arg->i}, true);
 		selmon->carousel_anim_dir = 0;
 	}
 	return 0;
@@ -1721,7 +1718,7 @@ int32_t viewtoright_have_client(const Arg *arg) {
 	if (found) {
 		if (wrapped)
 			selmon->carousel_anim_dir = 1;
-		view(&(Arg){.ui = (1 << (n - 1)) & TAGMASK, .i = arg->i}, true);
+		view(&(Arg){.ui = (1u << (n - 1)) & TAGMASK, .i = arg->i}, true);
 		selmon->carousel_anim_dir = 0;
 	}
 	return 0;
@@ -1872,7 +1869,7 @@ int32_t toggleoverview(const Arg *arg) {
 	} else if (!selmon->isoverview && sel) {
 		target = get_tags_first_tag(sel->tags);
 	} else if (!selmon->isoverview && !sel) {
-		target = (1 << (selmon->pertag->prevtag - 1));
+		target = (1u << (selmon->pertag->prevtag - 1));
 		view(&(Arg){.ui = target}, false);
 		fix_mon_tagset_from_overview(selmon);
 		refresh_monitors_workspaces_status(selmon);

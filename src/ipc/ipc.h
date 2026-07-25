@@ -74,7 +74,7 @@ static const char *ipc_get_layout_str(void) {
 static cJSON *tags_mask_to_array(uint32_t tagmask) {
 	cJSON *arr = cJSON_CreateArray();
 	for (int i = 0; i < LENGTH(tags); i++)
-		if (tagmask & (1 << i))
+		if (tagmask & (1u << i))
 			cJSON_AddItemToArray(arr, cJSON_CreateNumber(i + 1));
 	return arr;
 }
@@ -85,7 +85,7 @@ static cJSON *build_tags_json(Monitor *m) {
 	for (int tag = 1; tag <= LENGTH(tags); tag++) {
 		int numclients = 0;
 		bool is_active = false, is_urgent = false;
-		uint32_t tagmask = 1 << (tag - 1);
+		uint32_t tagmask = 1u << (tag - 1);
 		if (tagmask & m->tagset[m->seltags])
 			is_active = true;
 		wl_list_for_each(c, &clients, link) {
@@ -133,7 +133,7 @@ static cJSON *monitor_active_tags(Monitor *m) {
 	}
 	tagset = m->tagset[m->seltags];
 	for (int i = 0; i < LENGTH(tags); i++)
-		if (tagset & (1 << i))
+		if (tagset & (1u << i))
 			cJSON_AddItemToArray(arr, cJSON_CreateNumber(i + 1));
 	return arr;
 }
@@ -314,7 +314,7 @@ static void handle_command(int client_fd, const char *cmd_raw) {
 							 "{\"error\":\"invalid monitor or tag index\"}\n");
 			return;
 		}
-		uint32_t tagmask = 1 << tag_idx;
+		uint32_t tagmask = 1u << tag_idx;
 		int numclients = 0, focused_client = 0;
 		bool is_active = false, is_urgent = false;
 		if (tagmask & m->tagset[m->seltags])

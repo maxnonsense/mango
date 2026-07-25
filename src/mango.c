@@ -139,7 +139,10 @@
 
 #define LENGTH(X) (sizeof X / sizeof X[0])
 #define END(A) ((A) + LENGTH(A))
-#define TAGMASK ((1 << LENGTH(tags)) - 1)
+// LENGTH(tags) may be 32, and (1u << 32) is undefined, so special-case a full
+// 32-bit mask.
+#define TAGMASK                                                                \
+	(LENGTH(tags) >= 32 ? 0xFFFFFFFFu : ((1u << LENGTH(tags)) - 1))
 #define LISTEN(E, L, H) wl_signal_add((E), ((L)->notify = (H), (L)))
 #define ISFULLSCREEN(A)                                                        \
 	((A)->isfullscreen || (A)->ismaximizescreen ||                             \
@@ -3627,7 +3630,7 @@ void createmon(struct wl_listener *listener, void *data) {
 
 	if (chvt_backup_tag &&
 		regex_match(chvt_backup_selmon, m->wlr_output->name)) {
-		m->tagset[0] = m->tagset[1] = (1 << (chvt_backup_tag - 1)) & TAGMASK;
+		m->tagset[0] = m->tagset[1] = (1u << (chvt_backup_tag - 1)) & TAGMASK;
 		m->pertag->curtag = m->pertag->prevtag = chvt_backup_tag;
 		chvt_backup_tag = 0;
 		memset(chvt_backup_selmon, 0, sizeof(chvt_backup_selmon));
@@ -7262,7 +7265,10 @@ void view_in_mon(const Arg *arg, bool want_animation, Monitor *m,
 		return;
 	}
 
-	if (arg->ui == UINT32_MAX) {
+	// UINT32_MAX is the "toggle to the previously viewed tagset" sentinel. With
+	// 32 tags the all-tags mask (TAGMASK) is also 0xFFFFFFFF, so guard against it
+	// here, otherwise "view all tags" would be misread as a toggle.
+	if (arg->ui == UINT32_MAX && TAGMASK != UINT32_MAX) {
 		if (m->tagset[0] != m->tagset[1]) {
 			m->pertag->prevtag = get_tags_first_tag_num(m->tagset[m->seltags]);
 			m->seltags ^= 1; /* toggle sel tagset */
@@ -7286,7 +7292,7 @@ void view_in_mon(const Arg *arg, bool want_animation, Monitor *m,
 		if (arg->ui == (~0 & TAGMASK))
 			m->pertag->curtag = 0;
 		else {
-			for (i = 0; !(arg->ui & 1 << i) && i < LENGTH(tags) && arg->ui != 0;
+			for (i = 0; !(arg->ui & (1u << i)) && i < LENGTH(tags) && arg->ui != 0;
 				 i++)
 				;
 			m->pertag->curtag = i >= LENGTH(tags) ? LENGTH(tags) : i + 1;

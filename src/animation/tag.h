@@ -6,8 +6,8 @@ void set_tagin_animation(Monitor *m, Client *c) {
 	}
 
 	if ((c->isglobal || c->isunglobal) ||
-		(c->tags & (1 << (m->pertag->prevtag - 1)) &&
-		 c->tags & (1 << (m->pertag->curtag - 1)))) {
+		(c->tags & (1u << (m->pertag->prevtag - 1)) &&
+		 c->tags & (1u << (m->pertag->curtag - 1)))) {
 		c->animation.tagouting = false;
 		c->animation.tagouted = false;
 		c->animation.tagining = false;
@@ -71,8 +71,8 @@ void set_arrange_visible(Monitor *m, Client *c, bool want_animation) {
 void set_tagout_animation(Monitor *m, Client *c) {
 
 	if ((c->isglobal || c->isunglobal) ||
-		(c->tags & (1 << (m->pertag->prevtag - 1)) &&
-		 c->tags & (1 << (m->pertag->curtag - 1)))) {
+		(c->tags & (1u << (m->pertag->prevtag - 1)) &&
+		 c->tags & (1u << (m->pertag->curtag - 1)))) {
 		c->animation.tagouting = false;
 		c->animation.tagouted = false;
 		c->animation.tagining = false;
@@ -111,7 +111,7 @@ void set_tagout_animation(Monitor *m, Client *c) {
 
 void set_arrange_hidden(Monitor *m, Client *c, bool want_animation) {
 
-	if ((c->tags & (1 << (m->pertag->prevtag - 1))) &&
+	if ((c->tags & (1u << (m->pertag->prevtag - 1))) &&
 		m->pertag->prevtag != 0 && m->pertag->curtag != 0 &&
 		config.animations) {
 		c->animation.tagouting = true;

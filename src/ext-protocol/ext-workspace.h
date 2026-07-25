@@ -23,7 +23,7 @@ static struct wl_listener ext_manager_commit_listener = {.notify =
 
 void goto_workspace(struct workspace *target) {
 	uint32_t tag;
-	tag = 1 << (target->tag - 1);
+	tag = 1u << (target->tag - 1);
 	if (target->tag == 0) {
 		toggleoverview(&(Arg){.i = -1});
 		return;
@@ -34,7 +34,7 @@ void goto_workspace(struct workspace *target) {
 
 void toggle_workspace(struct workspace *target) {
 	uint32_t tag;
-	tag = 1 << (target->tag - 1);
+	tag = 1u << (target->tag - 1);
 	if (target->tag == 0) {
 		toggleview(&(Arg){.i = -1});
 		return;
@@ -100,9 +100,13 @@ static void handle_ext_commit(struct wl_listener *listener, void *data) {
 }
 
 static const char *get_name_from_tag(uint32_t tag) {
-	static const char *names[] = {"overview", "1", "2", "3", "4",
-								  "5",		  "6", "7", "8", "9"};
-	return (tag < sizeof(names) / sizeof(names[0])) ? names[tag] : NULL;
+	// tag 0 is the overview pseudo-workspace; tags 1..LENGTH(tags) map to the
+	// real tag labels.
+	if (tag == 0)
+		return "overview";
+	if (tag <= LENGTH(tags))
+		return tags[tag - 1];
+	return NULL;
 }
 
 void destroy_workspace(struct workspace *workspace) {
@@ -173,7 +177,7 @@ void mango_ext_workspace_printstatus(Monitor *m) {
 				}
 			}
 
-			if ((m->tagset[m->seltags] & (1 << (w->tag - 1)) & TAGMASK) ||
+			if ((m->tagset[m->seltags] & (1u << (w->tag - 1)) & TAGMASK) ||
 				m->isoverview) {
 				wlr_ext_workspace_handle_v1_set_hidden(w->ext_workspace, false);
 				wlr_ext_workspace_handle_v1_set_active(w->ext_workspace, true);

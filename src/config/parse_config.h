@@ -1010,6 +1010,13 @@ uint32_t parse_num_type(char *str) {
 	}
 }
 
+// Turn a 1-based tag number into its bitmask. A number outside 1..LENGTH(tags)
+// (e.g. "0") yields 0, which the tag actions treat as "all tags" -- this keeps
+// that sentinel distinct from the highest real tag, whose mask is 1u<<31.
+static inline uint32_t tagmask_from_num(int32_t n) {
+	return (n >= 1 && n <= (int32_t)LENGTH(tags)) ? (1u << (n - 1)) : 0u;
+}
+
 FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 						 char *arg_value2, char *arg_value3, char *arg_value4,
 						 char *arg_value5) {
@@ -1077,7 +1084,7 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 		(*arg).i = atoi(arg_value);
 	} else if (strcmp(func_name, "tagsilent") == 0) {
 		func = tagsilent;
-		(*arg).ui = 1 << (atoi(arg_value) - 1);
+		(*arg).ui = tagmask_from_num(atoi(arg_value));
 	} else if (strcmp(func_name, "tagtoleft") == 0) {
 		func = tagtoleft;
 		(*arg).i = atoi(arg_value);
@@ -1198,7 +1205,7 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 	} else if (strcmp(func_name, "spawn_on_empty") == 0) {
 		func = spawn_on_empty;
 		(*arg).v = strdup(arg_value); // 注意：之后需要释放这个内存
-		(*arg).ui = 1 << (atoi(arg_value2) - 1);
+		(*arg).ui = tagmask_from_num(atoi(arg_value2));
 	} else if (strcmp(func_name, "quit") == 0) {
 		func = quit;
 	} else if (strcmp(func_name, "create_virtual_output") == 0) {
@@ -1223,7 +1230,7 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 		(*arg).v = strdup(arg_value);
 	} else if (strcmp(func_name, "tag") == 0) {
 		func = tag;
-		(*arg).ui = 1 << (atoi(arg_value) - 1);
+		(*arg).ui = tagmask_from_num(atoi(arg_value));
 		(*arg).i = atoi(arg_value2);
 	} else if (strcmp(func_name, "view") == 0) {
 		func = bind_to_view;
@@ -1239,7 +1246,7 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 			while (token != NULL) {
 				int32_t num = atoi(token);
 				if (num > 0 && num <= LENGTH(tags)) {
-					mask |= (1 << (num - 1));
+					mask |= (1u << (num - 1));
 				}
 				token = strtok_r(NULL, "|", &saveptr);
 			}
@@ -1255,21 +1262,21 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 		(*arg).i = atoi(arg_value2);
 	} else if (strcmp(func_name, "viewcrossmon") == 0) {
 		func = viewcrossmon;
-		(*arg).ui = 1 << (atoi(arg_value) - 1);
+		(*arg).ui = tagmask_from_num(atoi(arg_value));
 		(*arg).v = strdup(arg_value2);
 	} else if (strcmp(func_name, "tagcrossmon") == 0) {
 		func = tagcrossmon;
-		(*arg).ui = 1 << (atoi(arg_value) - 1);
+		(*arg).ui = tagmask_from_num(atoi(arg_value));
 		(*arg).v = strdup(arg_value2);
 	} else if (strcmp(func_name, "toggletag") == 0) {
 		func = toggletag;
-		(*arg).ui = 1 << (atoi(arg_value) - 1);
+		(*arg).ui = tagmask_from_num(atoi(arg_value));
 	} else if (strcmp(func_name, "toggleview") == 0) {
 		func = toggleview;
-		(*arg).ui = 1 << (atoi(arg_value) - 1);
+		(*arg).ui = tagmask_from_num(atoi(arg_value));
 	} else if (strcmp(func_name, "comboview") == 0) {
 		func = comboview;
-		(*arg).ui = 1 << (atoi(arg_value) - 1);
+		(*arg).ui = tagmask_from_num(atoi(arg_value));
 	} else if (strcmp(func_name, "smartmovewin") == 0) {
 		func = smartmovewin;
 		(*arg).i = parse_direction(arg_value);
@@ -2479,7 +2486,7 @@ bool parse_option(Config *config, char *key, char *value) {
 				} else if (strcmp(key, "animation_type_close") == 0) {
 					rule->animation_type_close = strdup(val);
 				} else if (strcmp(key, "tags") == 0) {
-					rule->tags = 1 << (atoi(val) - 1);
+					rule->tags = tagmask_from_num(atoi(val));
 				} else if (strcmp(key, "monitor") == 0) {
 					rule->monitor = strdup(val);
 				} else if (strcmp(key, "offsetx") == 0) {
@@ -4343,7 +4350,7 @@ void parse_tagrule(Monitor *m) {
 
 	for (i = 1; i <= LENGTH(tags); i++) {
 		wl_list_for_each(c, &clients, link) {
-			if ((c->tags & (1 << (i - 1)) & TAGMASK) && ISTILED(c)) {
+			if ((c->tags & (1u << (i - 1)) & TAGMASK) && ISTILED(c)) {
 				if (m->pertag->mfacts[i] > 0.0f)
 					c->master_mfact_per = m->pertag->mfacts[i];
 			}
