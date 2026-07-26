@@ -18,7 +18,9 @@
 //     screen_x = screen_center_x + (real_x - row_anchor_x[row]) * zoom
 //     screen_y = screen_center_y + (virt_y - band_center_y)     * zoom
 
-#define OV_MAX_ROWS 16
+// One slot per possible tag (LENGTH(tags) can be up to 32), plus room for the
+// 1-based index and a guard entry.
+#define OV_MAX_ROWS (LENGTH(tags) + 2)
 
 // Pick the focused client on this monitor, or the first visible one as a
 // fallback (used only to decide which workspace row is centered).
@@ -151,8 +153,9 @@ void overview_reflow_tag(Monitor *m, uint32_t tagmask, bool seed_from_backup) {
 	Client *tc;
 	if (seed_from_backup) {
 		wl_list_for_each(tc, &clients, link) {
-			if (tc->mon == m && (tc->tags & tagmask) && !tc->isunglobal &&
-				!tc->isfloating && !client_is_x11_popup(tc) &&
+			if (tc->mon == m && (tc->tags & tagmask) && !tc->iskilling &&
+				!tc->isunglobal && !tc->isfloating &&
+				!client_is_x11_popup(tc) &&
 				tc->overview_backup_geom.width > 0 &&
 				tc->overview_backup_geom.height > 0) {
 				tc->geom = tc->overview_backup_geom;
@@ -168,8 +171,8 @@ void overview_reflow_tag(Monitor *m, uint32_t tagmask, bool seed_from_backup) {
 
 	// Capture the fresh real slots back into the overview backups.
 	wl_list_for_each(tc, &clients, link) {
-		if (tc->mon == m && (tc->tags & tagmask) && !tc->isunglobal &&
-			!tc->isfloating && !client_is_x11_popup(tc)) {
+		if (tc->mon == m && (tc->tags & tagmask) && !tc->iskilling &&
+			!tc->isunglobal && !tc->isfloating && !client_is_x11_popup(tc)) {
 			tc->overview_backup_geom = tc->geom;
 		}
 	}

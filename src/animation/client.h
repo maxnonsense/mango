@@ -1429,9 +1429,17 @@ void resize(Client *c, struct wlr_box geo, int32_t interact) {
 	if (!c->is_pending_open_animation)
 		c->animation.begin_fade_in = false;
 
-	if (c->animation.overining)
+	if (c->animation.overining) {
 		c->animation.action = OVERVIEW;
-	else if (c->animation.action == OPEN && !c->animation.tagining &&
+		// The overview enter zoom is a one-shot for the entering arrange. Clear
+		// the flag now so a later re-center (switching focus in overview)
+		// animates as a clean slide from the window's current position, instead
+		// of re-running the enter zoom from its new target position -- otherwise
+		// non-focused windows visibly jump. (overining was previously only
+		// cleared inside client_animation_next_tick, which is not reliably
+		// reached for overview windows.)
+		c->animation.overining = false;
+	} else if (c->animation.action == OPEN && !c->animation.tagining &&
 			 !c->animation.tagouting && wlr_box_equal(&c->geom, &c->current))
 		; /* keep current action */
 	else if (c->animation.tagouting) {

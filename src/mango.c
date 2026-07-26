@@ -6918,6 +6918,8 @@ void unmapnotify(struct wl_listener *listener, void *data) {
 	Client *c = wl_container_of(listener, c, unmap);
 	Monitor *m = NULL;
 	Client *nextfocus = NULL;
+	Monitor *closed_on = c->mon;
+	uint32_t closed_tags = c->tags;
 	c->iskilling = 1;
 	struct ScrollerStackNode *target_node =
 		c->mon ? find_scroller_node(
@@ -7060,6 +7062,15 @@ void unmapnotify(struct wl_listener *listener, void *data) {
 	init_client_properties(c);
 
 	wlr_scene_node_destroy(&c->scene->node);
+
+	// Closing a window in overview leaves a hole where it was; re-tile its
+	// workspace so the remaining windows compact (slide left) to fill the gap.
+	if (closed_on && closed_on->isoverview && !closed_on->iscleanuping &&
+		closed_tags) {
+		overview_reflow_tag(closed_on, closed_tags, true);
+		arrange(closed_on, false, false);
+	}
+
 	printstatus(IPC_WATCH_ARRANGGE);
 	motionnotify(0, NULL, 0, 0, 0, 0);
 }
