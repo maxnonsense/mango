@@ -53,6 +53,10 @@ void overview_niri(Monitor *m) {
 
 	Client *anchor = overview_anchor_client(m);
 	int focus_row = anchor ? (int)get_tags_first_tag_num(anchor->tags) : 1;
+	// When navigating to an empty workspace in overview there is no window to
+	// follow, so center the requested (empty) workspace band explicitly.
+	if (m->ov_focus_tag >= 1 && m->ov_focus_tag <= LENGTH(tags))
+		focus_row = (int)m->ov_focus_tag;
 
 	// Per-row horizontal anchor = center-x of that row's active window. Walk the
 	// focus stack (most-recently-focused first) so each row's anchor is the last

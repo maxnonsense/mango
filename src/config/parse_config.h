@@ -1038,6 +1038,12 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
 	} else if (strcmp(func_name, "groupfocus") == 0) {
 		func = groupfocus;
 		(*arg).i = parse_circle_direction(arg_value);
+	} else if (strcmp(func_name, "scroller_focus_updown") == 0) {
+		func = scroller_focus_updown;
+		(*arg).i = parse_direction(arg_value);
+	} else if (strcmp(func_name, "scroller_move_updown") == 0) {
+		func = scroller_move_updown;
+		(*arg).i = parse_direction(arg_value);
 	} else if (strcmp(func_name, "focusdir") == 0) {
 		func = focusdir;
 		(*arg).i = parse_direction(arg_value);

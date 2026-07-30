@@ -593,6 +593,9 @@ struct Monitor {
 	Pertag *pertag;
 	uint32_t ovbk_current_tagset;
 	uint32_t ovbk_prev_tagset;
+	uint32_t ov_focus_tag; /* overview: center this (possibly empty) workspace
+							  even when it has no focusable window; 0 = follow
+							  the focused window */
 	Client *sel, *prevsel;
 	int32_t isoverview;
 	int32_t is_jump_mode;
@@ -1202,6 +1205,7 @@ static struct wl_event_source *sync_keymap;
 #include "layout/overview.h"
 #include "layout/scroll.h"
 #include "layout/vertical.h"
+#include "layout/scroll_nav.h"
 
 void client_change_mon(Client *c, Monitor *m) {
 	setmon(c, m, c->tags, true);
@@ -4091,6 +4095,9 @@ void focusclient(Client *c, int32_t lift) {
 		selmon->prevsel = selmon->sel;
 		selmon->sel = c;
 		c->isfocusing = true;
+		// A real window is focused again: stop pinning the overview camera to an
+		// empty workspace.
+		selmon->ov_focus_tag = 0;
 
 		check_keep_idle_inhibit(c);
 		check_vrr_enable(c);

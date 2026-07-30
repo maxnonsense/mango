@@ -1843,6 +1843,7 @@ int32_t toggleoverview(const Arg *arg) {
 	}
 
 	selmon->isoverview ^= 1;
+	selmon->ov_focus_tag = 0;
 	uint32_t target;
 	uint32_t visible_client_number = 0;
 

@@ -13,6 +13,8 @@ int32_t tagsilent(const Arg *arg);
 int32_t tagtoleft(const Arg *arg);
 int32_t tagtoright(const Arg *arg);
 int32_t tagcrossmon(const Arg *arg);
+int32_t scroller_focus_updown(const Arg *arg);
+int32_t scroller_move_updown(const Arg *arg);
 int32_t viewtoleft(const Arg *arg);
 int32_t viewtoright(const Arg *arg);
 int32_t viewtoleft_have_client(const Arg *arg);
