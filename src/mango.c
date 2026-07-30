@@ -909,8 +909,11 @@ static bool is_scroller_layout(Monitor *m);
 static bool is_monocle_layout(Monitor *m);
 static bool is_centertile_layout(Monitor *m);
 // Defined in layout/overview.h (included after the dispatch handlers): recompute
-// a tag's real tiled geometry so overview reflects a just-made layout change.
+// a tag's real tiled geometry so overview reflects a just-made layout change,
+// and (for explicit resizes) reconfigure the real surfaces to that geometry so
+// the overview's uniform scale does not stretch them.
 void overview_reflow_tag(Monitor *m, uint32_t tagmask, bool seed_from_backup);
+void overview_apply_real_size(Monitor *m, uint32_t tagmask);
 static void create_output(struct wlr_backend *backend, void *data);
 static void get_layout_abbr(char *abbr, const char *full_name);
 static void apply_named_scratchpad(Client *target_client);

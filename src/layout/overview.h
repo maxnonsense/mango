@@ -188,6 +188,34 @@ void overview_reflow_tag(Monitor *m, uint32_t tagmask, bool seed_from_backup) {
 	m->pertag->curtag = save_curtag;
 }
 
+// Configure the real surfaces of a tag's windows to their true (backed-up)
+// tiled size while the overview is open. Normally ov_no_resize keeps windows at
+// their pre-overview size and the camera just scales them, but after an
+// explicit resize/proportion change the target box has a new aspect ratio; a
+// surface still at the old size would be scaled non-uniformly (stretched). By
+// resizing the surface for real the camera's uniform down-scale looks correct.
+// Windows on the shown tag are live, so this does not hit the stale-buffer
+// problem that blocks resizing hidden windows during a reflow.
+void overview_apply_real_size(Monitor *m, uint32_t tagmask) {
+	Client *c;
+	wl_list_for_each(c, &clients, link) {
+		if (c->mon != m || !(c->tags & tagmask) || c->iskilling ||
+			c->isfloating || c->isunglobal || client_is_x11_popup(c) ||
+			!client_surface(c)->mapped)
+			continue;
+		struct wlr_box g = c->overview_backup_geom;
+		if (g.width <= 2 * (int32_t)c->bw || g.height <= 2 * (int32_t)c->bw)
+			continue;
+		// client_set_size reads c->geom for the x11 path and to skip no-ops, so
+		// point it at the real geometry across the call, then restore (the camera
+		// resets c->geom to the scaled box on the next arrange).
+		struct wlr_box saved = c->geom;
+		c->geom = g;
+		client_set_size(c, g.width - 2 * c->bw, g.height - 2 * c->bw);
+		c->geom = saved;
+	}
+}
+
 // Reflow every workspace that has tiled windows, so on overview entry all
 // windows sit in their true tiled positions regardless of how their geometry
 // came to be (e.g. windows moved onto a tag that was never viewed/tiled). This

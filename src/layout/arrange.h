@@ -965,9 +965,13 @@ void resize_tile_scroller(Client *grabc, bool isdrag, int32_t offsetx,
 		sync_scroller_state_to_clients(m, tag);
 
 		if (!isdrag) {
-			// In overview, refresh the tag's real geometry then run the camera.
-			if (m->isoverview && tag >= 1 && tag <= LENGTH(tags))
+			// In overview, refresh the tag's real geometry, reconfigure the real
+			// surfaces to it (so the uniform camera scale doesn't stretch the
+			// resized window), then run the camera.
+			if (m->isoverview && tag >= 1 && tag <= LENGTH(tags)) {
 				overview_reflow_tag(m, 1u << (tag - 1), true);
+				overview_apply_real_size(m, 1u << (tag - 1));
+			}
 			arrange(m, false, false);
 			return;
 		}

@@ -732,8 +732,12 @@ static inline uint32_t scroller_action_tag(Monitor *m, Client *c) {
 // tag's real tiled geometry and re-run the zoom-out camera; otherwise a plain
 // arrange runs the scroller layout directly.
 static inline void scroller_action_commit(Monitor *m, uint32_t tag) {
-	if (m->isoverview && tag >= 1 && tag <= LENGTH(tags))
+	if (m->isoverview && tag >= 1 && tag <= LENGTH(tags)) {
 		overview_reflow_tag(m, 1u << (tag - 1), true);
+		// Resizing changes a window's aspect, so reconfigure the real surface to
+		// match, otherwise the camera's uniform scale would stretch it.
+		overview_apply_real_size(m, 1u << (tag - 1));
+	}
 	arrange(m, false, false);
 }
 
