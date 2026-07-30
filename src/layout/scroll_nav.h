@@ -116,6 +116,18 @@ static Client *scroller_aligned_client(Monitor *m, uint32_t target_tag,
 	return best ? scroller_column_focus(m, target_tag, best) : NULL;
 }
 
+// The window most recently focused on `tagnum`: the focus stack is ordered
+// most-recent-first, so the first scroller window found there was the last one
+// active on that workspace. Used when switching workspaces so we return to the
+// window the user last had selected, not the same ordinal/column position.
+static Client *scroller_recent_on_tag(Monitor *m, uint32_t tagnum) {
+	Client *fc;
+	wl_list_for_each(fc, &fstack, flink)
+		if (scroller_on_tag(m, fc, tagnum))
+			return fc;
+	return NULL;
+}
+
 // Re-tile after a scroller change: in overview reflow the tag(s) so their real
 // geometry is refreshed, then arrange (which runs the overview camera); in the
 // normal view a plain arrange re-runs the scroller layout.
@@ -199,8 +211,10 @@ int32_t scroller_focus_updown(const Arg *arg) {
 	if (!cur_occupied && !scroller_occupied_in_dir(m, tag, step))
 		return 0;
 
+	// Switching workspaces returns to the window last active there (not the same
+	// column/ordinal as the current workspace).
 	Client *tc = get_tag_status(target, m)
-					 ? scroller_aligned_client(m, (uint32_t)target, sel)
+					 ? scroller_recent_on_tag(m, (uint32_t)target)
 					 : NULL;
 	scroller_nav_goto_workspace(m, (uint32_t)target, tc);
 	return 0;
