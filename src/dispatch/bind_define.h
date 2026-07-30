@@ -711,27 +711,53 @@ int32_t setkeymode(const Arg *arg) {
 	return 1;
 }
 
+// Is `tag` laid out with a (horizontal or vertical) scroller? Tag-explicit so
+// it is meaningful in overview, where m->pertag->curtag is 0.
+static inline bool scroller_layout_on_tag(Monitor *m, uint32_t tag) {
+	if (!m || tag < 1 || tag > LENGTH(tags))
+		return false;
+	uint32_t id = m->pertag->ltidxs[tag]->id;
+	return id == SCROLLER || id == VERTICAL_SCROLLER;
+}
+
+// The tag a scroller action operates on: in overview the focused window's tag
+// (curtag is meaningless there), otherwise the current tag.
+static inline uint32_t scroller_action_tag(Monitor *m, Client *c) {
+	if (m->isoverview && c && (c->tags & TAGMASK))
+		return get_tags_first_tag_num(c->tags);
+	return m->pertag->curtag;
+}
+
+// Make a just-made scroller layout change visible: in overview recompute that
+// tag's real tiled geometry and re-run the zoom-out camera; otherwise a plain
+// arrange runs the scroller layout directly.
+static inline void scroller_action_commit(Monitor *m, uint32_t tag) {
+	if (m->isoverview && tag >= 1 && tag <= LENGTH(tags))
+		overview_reflow_tag(m, 1u << (tag - 1), true);
+	arrange(m, false, false);
+}
+
 int32_t set_proportion(const Arg *arg) {
 	if (!selmon)
 		return 0;
 
-	if (selmon->isoverview || !is_scroller_layout(selmon))
-		return 0;
-
-	if (selmon->visible_tiling_clients == 1 &&
-		!config.scroller_ignore_proportion_single)
-		return 0;
-
 	Client *tc = arg->tc ? arg->tc : selmon->sel;
-	if (!tc)
+	if (!tc || !tc->mon)
+		return 0;
+
+	Monitor *m = tc->mon;
+	uint32_t tag = scroller_action_tag(m, tc);
+	if (!scroller_layout_on_tag(m, tag))
+		return 0;
+
+	if (!m->isoverview && m->visible_tiling_clients == 1 &&
+		!config.scroller_ignore_proportion_single)
 		return 0;
 
 	tc = scroll_get_stack_head_client(tc);
 	if (!tc)
 		return 0;
 
-	Monitor *m = tc->mon;
-	uint32_t tag = m->pertag->curtag;
 	struct TagScrollerState *st = m->pertag->scroller_state[tag];
 	struct ScrollerStackNode *node = NULL;
 
@@ -746,7 +772,7 @@ int32_t set_proportion(const Arg *arg) {
 		m->w.width - 2 * config.scroller_structs - config.gappih;
 	tc->geom.width = max_client_width * arg->f;
 
-	arrange(m, false, false);
+	scroller_action_commit(m, tag);
 	return 0;
 }
 
@@ -758,23 +784,23 @@ int32_t switch_proportion_preset(const Arg *arg) {
 	if (config.scroller_proportion_preset_count == 0)
 		return 0;
 
-	if (selmon->isoverview || !is_scroller_layout(selmon))
-		return 0;
-
-	if (selmon->visible_tiling_clients == 1 &&
-		!config.scroller_ignore_proportion_single)
-		return 0;
-
 	Client *tc = arg->tc ? arg->tc : selmon->sel;
-	if (!tc)
+	if (!tc || !tc->mon)
+		return 0;
+
+	Monitor *m = tc->mon;
+	uint32_t tag = scroller_action_tag(m, tc);
+	if (!scroller_layout_on_tag(m, tag))
+		return 0;
+
+	if (!m->isoverview && m->visible_tiling_clients == 1 &&
+		!config.scroller_ignore_proportion_single)
 		return 0;
 
 	tc = scroll_get_stack_head_client(tc);
 	if (!tc)
 		return 0;
 
-	Monitor *m = tc->mon;
-	uint32_t tag = m->pertag->curtag;
 	struct TagScrollerState *st = m->pertag->scroller_state[tag];
 	struct ScrollerStackNode *node = NULL;
 
@@ -816,7 +842,7 @@ int32_t switch_proportion_preset(const Arg *arg) {
 		m->w.width - 2 * config.scroller_structs - config.gappih;
 	tc->geom.width = max_client_width * target_proportion;
 
-	arrange(m, false, false);
+	scroller_action_commit(m, tag);
 	return 0;
 }
 

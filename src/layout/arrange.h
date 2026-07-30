@@ -764,11 +764,16 @@ void resize_tile_scroller(Client *grabc, bool isdrag, int32_t offsetx,
 
 	if (!grabc || grabc->isfullscreen || grabc->ismaximizescreen)
 		return;
-	if (grabc->mon->isoverview)
-		return;
 
 	Monitor *m = grabc->mon;
-	uint32_t tag = m->pertag->curtag;
+	// Overview supports the keyboard (non-drag) resize; interactive drag resize
+	// has no meaning there (the pointer drives the real layout), so keep its
+	// old early-out.
+	if (m->isoverview && isdrag)
+		return;
+	// curtag is 0 in overview, so key off the window's own tag there.
+	uint32_t tag = m->isoverview ? get_tags_first_tag_num(grabc->tags)
+								 : m->pertag->curtag;
 	struct TagScrollerState *st = m->pertag->scroller_state[tag];
 	if (!st)
 		return;
@@ -813,7 +818,10 @@ void resize_tile_scroller(Client *grabc, bool isdrag, int32_t offsetx,
 			grabc->old_master_mfact_per = grabc->master_mfact_per;
 			grabc->old_master_inner_per = grabc->master_inner_per;
 			grabc->old_stack_inner_per = grabc->stack_inner_per;
-			grabc->drag_begin_geom = grabc->geom;
+			// In overview grabc->geom is the scaled camera box; base the deltas
+			// on the real tiled geometry so the resize step matches normal mode.
+			grabc->drag_begin_geom =
+				m->isoverview ? grabc->overview_backup_geom : grabc->geom;
 			stack_head_client->old_scroller_pproportion =
 				headnode->scroller_proportion;
 			grabc->old_stack_proportion = curnode->stack_proportion;
@@ -957,6 +965,9 @@ void resize_tile_scroller(Client *grabc, bool isdrag, int32_t offsetx,
 		sync_scroller_state_to_clients(m, tag);
 
 		if (!isdrag) {
+			// In overview, refresh the tag's real geometry then run the camera.
+			if (m->isoverview && tag >= 1 && tag <= LENGTH(tags))
+				overview_reflow_tag(m, 1u << (tag - 1), true);
 			arrange(m, false, false);
 			return;
 		}
@@ -975,11 +986,18 @@ void resize_tile_client(Client *grabc, bool isdrag, int32_t offsetx,
 	if (!grabc || grabc->isfullscreen || grabc->ismaximizescreen)
 		return;
 
-	if (grabc->mon->isoverview)
+	// curtag is 0 in overview, so pick the layout from the window's own tag.
+	uint32_t ltag = grabc->mon->isoverview
+						? get_tags_first_tag_num(grabc->tags)
+						: grabc->mon->pertag->curtag;
+	const Layout *current_layout = grabc->mon->pertag->ltidxs[ltag];
+
+	// Overview's model is the scroller strip; only scroller resizes are
+	// meaningful there (the others would act on scaled geometry), so block them.
+	if (grabc->mon->isoverview && current_layout->id != SCROLLER &&
+		current_layout->id != VERTICAL_SCROLLER)
 		return;
 
-	const Layout *current_layout =
-		grabc->mon->pertag->ltidxs[grabc->mon->pertag->curtag];
 	if (current_layout->id == TILE || current_layout->id == DECK ||
 		current_layout->id == CENTER_TILE || current_layout->id == RIGHT_TILE
 
