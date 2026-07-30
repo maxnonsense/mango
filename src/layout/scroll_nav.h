@@ -278,5 +278,11 @@ int32_t scroller_move_updown(const Arg *arg) {
 		overview_reflow_tag(m, 1u << (target - 1), true);
 	}
 	scroller_nav_goto_workspace(m, (uint32_t)target, sel);
+	// focusclient() skips its overview re-arrange when the moved window was
+	// already the focused one (prevsel == sel). Without a camera pass the
+	// reflowed REAL geometry stays on screen -- the window fills the monitor
+	// as if the overview zoomed in -- so re-run the zoom-out camera here.
+	if (m->isoverview)
+		arrange(m, false, false);
 	return 0;
 }
