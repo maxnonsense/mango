@@ -230,11 +230,6 @@ void scene_buffer_apply_effect(struct wlr_scene_buffer *buffer, int32_t sx,
 	if (scene_surface == NULL)
 		return;
 
-	// Drop any source-box crop left over from live overview (a straddling
-	// window keeps its crop until this normal path runs again), so the window
-	// is never rendered as a slice once it is back in the normal view.
-	wlr_scene_buffer_set_source_box(buffer, NULL);
-
 	struct wlr_surface *surface = scene_surface->surface;
 
 	if (buffer_data->should_scale) {
