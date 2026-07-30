@@ -1001,6 +1001,20 @@ void client_apply_clip(Client *c, float factor) {
 	if (c->iskilling || !client_surface(c)->mapped)
 		return;
 
+	// In overview the zoom-out camera deliberately pushes windows past the
+	// monitor edges. That must never spill onto a neighbouring monitor, so hide
+	// any window whose (scaled) box lies entirely outside its own monitor.
+	if (c->mon && c->mon->isoverview) {
+		struct wlr_box inter;
+		if (!wlr_box_intersection(&inter, &c->animation.current, &c->mon->m)) {
+			if (c->scene->node.enabled)
+				wlr_scene_node_set_enabled(&c->scene->node, false);
+			return;
+		}
+		if (!c->scene->node.enabled)
+			wlr_scene_node_set_enabled(&c->scene->node, true);
+	}
+
 	struct ivec2 offsets = compute_edge_offsets(c);
 
 	struct wlr_box clip_box;
@@ -1067,8 +1081,23 @@ void client_apply_clip(Client *c, float factor) {
 
 	surface_clip_offset = clip_to_hide(c, &clip_box, offsets);
 
-	client_draw_border(c, offsets);
-	client_draw_shadow(c, offsets);
+	// Decorations (border, shadow) live in screen space, so trim them to this
+	// window's own monitor in overview -- keeping the surface clip (which is in
+	// surface space) untouched -- so a straddling window's border does not spill
+	// onto the neighbouring monitor.
+	struct ivec2 dec_off = offsets;
+	if (c->mon && c->mon->isoverview) {
+		struct wlr_box b = c->animation.current;
+		struct wlr_box mon = {c->mon->m.x + 1, c->mon->m.y + 1,
+							  c->mon->m.width - 2, c->mon->m.height - 2};
+		dec_off.x = GEZERO(mon.x - b.x);
+		dec_off.y = GEZERO(mon.y - b.y);
+		dec_off.width = GEZERO(b.x + b.width - mon.x - mon.width);
+		dec_off.height = GEZERO(b.y + b.height - mon.y - mon.height);
+	}
+
+	client_draw_border(c, dec_off);
+	client_draw_shadow(c, dec_off);
 	client_draw_groupbar(c, offsets);
 	client_draw_shield(c, surface_clip_offset);
 	client_draw_blur(c, surface_clip_offset);
@@ -1084,24 +1113,45 @@ void client_apply_clip(Client *c, float factor) {
 	if (!should_render_client_surface)
 		return;
 
+	int32_t ov_dest_w = 0, ov_dest_h = 0;
+	bool ov_clipped = false;
 	if (client_is_live_overview(c)) {
-		// The live surface keeps its real size and is scaled by the buffer's
-		// dest size, so clipping it to the (small) box would crop the content
-		// instead of scaling it. Reset the clip to the whole surface: skipping
-		// the call entirely would leave behind the shrinking clip that the
-		// tag-out animation applied when the window was hidden, which is what
-		// made windows from other workspaces show up blank or sliced.
-		struct wlr_box full_clip = {
-			.x = geometry.x,
-			.y = geometry.y,
-			.width = geometry.width,
-			.height = geometry.height,
-		};
-		if (client_is_x11(c)) {
-			full_clip.x = 0;
-			full_clip.y = 0;
+		// Live overview: the real-size surface is shown scaled via the buffer's
+		// dest size. Clip it to this window's own monitor so a straddling window
+		// never spills onto a neighbouring monitor. Because the dest size
+		// rescales the source, clipping the source alone would just stretch the
+		// content back to full width -- so we reduce the dest size AND reposition
+		// the surface, and clip the source to match.
+		int32_t bw = (int32_t)c->bw;
+		int32_t nx = c->scene->node.x, ny = c->scene->node.y;
+		int32_t cxs = nx + bw, cys = ny + bw;			   // content top-left
+		int32_t cw = c->animation.current.width - 2 * bw;  // content size (screen)
+		int32_t ch = c->animation.current.height - 2 * bw;
+		struct wlr_box mon = c->mon->m;
+		int32_t vl = MANGO_MAX(cxs, mon.x), vt = MANGO_MAX(cys, mon.y);
+		int32_t vr = MANGO_MIN(cxs + cw, mon.x + mon.width);
+		int32_t vb = MANGO_MIN(cys + ch, mon.y + mon.height);
+		int32_t vw = vr - vl, vh = vb - vt;
+		if (vw <= 0 || vh <= 0 || cw <= 0 || ch <= 0 || geometry.width <= 0 ||
+			geometry.height <= 0) {
+			wlr_scene_node_set_enabled(&c->scene_surface->node, false);
+			return;
 		}
-		wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, &full_clip);
+		double scale_x = (double)cw / geometry.width;
+		double scale_y = (double)ch / geometry.height;
+		struct wlr_box clip = {
+			.x = (client_is_x11(c) ? 0 : geometry.x) +
+				 (int32_t)((vl - cxs) / scale_x),
+			.y = (client_is_x11(c) ? 0 : geometry.y) +
+				 (int32_t)((vt - cys) / scale_y),
+			.width = (int32_t)ceil(vw / scale_x),
+			.height = (int32_t)ceil(vh / scale_y),
+		};
+		wlr_scene_node_set_position(&c->scene_surface->node, vl - nx, vt - ny);
+		wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, &clip);
+		ov_dest_w = vw;
+		ov_dest_h = vh;
+		ov_clipped = true;
 	} else if (!c->overview_scene_surface) {
 		wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, &clip_box);
 	}
@@ -1115,8 +1165,8 @@ void client_apply_clip(Client *c, float factor) {
 		return;
 
 	buffer_data.should_scale = true;
-	buffer_data.width = clip_box.width;
-	buffer_data.height = clip_box.height;
+	buffer_data.width = ov_clipped ? ov_dest_w : clip_box.width;
+	buffer_data.height = ov_clipped ? ov_dest_h : clip_box.height;
 	buffer_data.corner_location = current_corner_location;
 
 	if (factor == 1.0 && !c->overview_scene_surface &&
