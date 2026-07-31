@@ -1713,8 +1713,13 @@ void client_reset_mon_tags(Client *c, Monitor *mon, uint32_t newtags) {
 		// A window spawned in overview joins the workspace of the currently
 		// focused window (so it lands "next to" it), not the workspace that was
 		// active before overview was opened.
-		if (mon->sel && mon->sel != c && !mon->sel->isunglobal &&
-			(mon->sel->tags & TAGMASK))
+		if (mon->ov_focus_tag >= 1 && mon->ov_focus_tag <= LENGTH(tags))
+			// The camera is parked on a (possibly empty) workspace with no
+			// window to follow; spawn onto that workspace, not the occupied one
+			// mon->sel still points at.
+			c->tags = (1u << (mon->ov_focus_tag - 1)) & TAGMASK;
+		else if (mon->sel && mon->sel != c && !mon->sel->isunglobal &&
+				 (mon->sel->tags & TAGMASK))
 			c->tags = get_tags_first_tag(mon->sel->tags);
 		else
 			c->tags = mon->ovbk_current_tagset;
