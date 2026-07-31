@@ -337,13 +337,6 @@ typedef struct {
 	int32_t height;
 	struct fx_corner_radii corner_location;
 	bool should_scale;
-	// Live-overview edge crop: when ov_crop is set, the surface is a
-	// straddling overview window whose visible part is (crop_x, crop_y,
-	// crop_w, crop_h) in root-surface logical coordinates. The effect callback
-	// turns this into a texture source box so the off-monitor part is cut off
-	// (never spilling onto a neighbouring monitor) without rescaling.
-	bool ov_crop;
-	int32_t crop_x, crop_y, crop_w, crop_h;
 } BufferData;
 
 struct Client {

@@ -328,26 +328,13 @@ void scene_buffer_apply_live_overview_effect(struct wlr_scene_buffer *buffer,
 		return;
 	}
 
-	// Edge crop: select only the on-screen part of the texture (converting the
-	// logical crop rect to buffer pixels) so a monitor-straddling window is cut
-	// off at the boundary instead of bleeding onto the neighbour. Cropping via
-	// the source box (not wlr_scene_subsurface_tree_set_clip) keeps the buffer
-	// node in place; the matching dest size below preserves the overview scale.
-	if (buffer_data->ov_crop && surface->current.width > 0 &&
-		surface->current.height > 0) {
-		double bx = (double)surface->current.buffer_width / surface->current.width;
-		double by =
-			(double)surface->current.buffer_height / surface->current.height;
-		struct wlr_fbox src = {
-			.x = buffer_data->crop_x * bx,
-			.y = buffer_data->crop_y * by,
-			.width = buffer_data->crop_w * bx,
-			.height = buffer_data->crop_h * by,
-		};
-		wlr_scene_buffer_set_source_box(buffer, &src);
-	} else {
-		wlr_scene_buffer_set_source_box(buffer, NULL);
-	}
+	// Scale the whole real-size surface down to the overview box via the dest
+	// size and let the output clip any screen-edge overflow. We must NOT set a
+	// custom source box: on some clients (GTK/CSD and other viewported
+	// surfaces) a source box makes wlroots ignore the dest size and render at
+	// native scale. Windows that would spill onto a neighbouring monitor are
+	// disabled up in client_apply_clip instead.
+	wlr_scene_buffer_set_source_box(buffer, NULL);
 
 	if (buffer_data->width > 0 && buffer_data->height > 0)
 		wlr_scene_buffer_set_dest_size(buffer, buffer_data->width,
@@ -1023,11 +1010,26 @@ void client_apply_clip(Client *c, float factor) {
 		return;
 
 	// In overview the zoom-out camera deliberately pushes windows past the
-	// monitor edges. That must never spill onto a neighbouring monitor, so hide
-	// any window whose (scaled) box lies entirely outside its own monitor.
+	// monitor edges. The output clips whatever falls off its OWN monitor, but a
+	// window must never spill onto a NEIGHBOURING monitor. So hide any window
+	// that either lies entirely outside its own monitor, or overlaps a different
+	// monitor at all (cropping it instead would break the surface scaling).
 	if (c->mon && c->mon->isoverview) {
 		struct wlr_box inter;
-		if (!wlr_box_intersection(&inter, &c->animation.current, &c->mon->m)) {
+		bool hide =
+			!wlr_box_intersection(&inter, &c->animation.current, &c->mon->m);
+		if (!hide) {
+			Monitor *om;
+			wl_list_for_each(om, &mons, link) {
+				if (om == c->mon || !om->wlr_output->enabled)
+					continue;
+				if (wlr_box_intersection(&inter, &c->animation.current, &om->m)) {
+					hide = true;
+					break;
+				}
+			}
+		}
+		if (hide) {
 			if (c->scene->node.enabled)
 				wlr_scene_node_set_enabled(&c->scene->node, false);
 			return;
@@ -1137,47 +1139,26 @@ void client_apply_clip(Client *c, float factor) {
 	int32_t ov_dest_w = 0, ov_dest_h = 0;
 	bool ov_clipped = false;
 	if (client_is_live_overview(c)) {
-		// Live overview: the real-size surface is shown scaled by the buffer's
-		// dest size. To stop a window that straddles a monitor edge from
-		// spilling onto the neighbouring monitor, show only the part that lies
-		// on its OWN monitor. We cannot use wlr_scene_subsurface_tree_set_clip
-		// here: it repositions the buffer node by the UNSCALED clip offset,
-		// which fights the overview's down-scaling and drops the content at the
-		// wrong place. Instead we crop the texture ourselves via a source box
-		// (set in the effect callback), reduce the dest size to the visible
-		// extent, and move the surface node to the visible top-left -- three
-		// consistent, scale-aware steps.
+		// Live overview: scale the whole real-size surface down to the overview
+		// box via the buffer dest size. The window may extend past the screen
+		// edge; the output clips the overflow, and windows that would spill onto
+		// a NEIGHBOURING monitor are disabled at the top of this function. We
+		// deliberately do not crop with a source box -- that makes wlroots
+		// render CSD/viewported clients at native scale (see buffer effect).
 		int32_t bw = (int32_t)c->bw;
-		int32_t nx = c->scene->node.x, ny = c->scene->node.y;
-		int32_t cxs = nx + bw, cys = ny + bw;			   // content top-left
-		int32_t cw = c->animation.current.width - 2 * bw;  // content size (screen)
+		int32_t cw = c->animation.current.width - 2 * bw;
 		int32_t ch = c->animation.current.height - 2 * bw;
-		struct wlr_box mon = c->mon->m;
-		int32_t vl = MANGO_MAX(cxs, mon.x), vt = MANGO_MAX(cys, mon.y);
-		int32_t vr = MANGO_MIN(cxs + cw, mon.x + mon.width);
-		int32_t vb = MANGO_MIN(cys + ch, mon.y + mon.height);
-		int32_t vw = vr - vl, vh = vb - vt;
-		if (vw <= 0 || vh <= 0 || cw <= 0 || ch <= 0 || geometry.width <= 0 ||
-			geometry.height <= 0) {
+		if (cw <= 0 || ch <= 0 || geometry.width <= 0 || geometry.height <= 0) {
 			wlr_scene_node_set_enabled(&c->scene_surface->node, false);
 			return;
 		}
-		double scale_x = (double)cw / geometry.width;
-		double scale_y = (double)ch / geometry.height;
-		// Visible part of the texture, in root-surface logical coordinates.
-		buffer_data.ov_crop = true;
-		buffer_data.crop_x = (client_is_x11(c) ? 0 : geometry.x) +
-							  (int32_t)((vl - cxs) / scale_x);
-		buffer_data.crop_y = (client_is_x11(c) ? 0 : geometry.y) +
-							  (int32_t)((vt - cys) / scale_y);
-		buffer_data.crop_w = (int32_t)ceil(vw / scale_x);
-		buffer_data.crop_h = (int32_t)ceil(vh / scale_y);
-		// Clear any stale tree clip (e.g. from a tag-out animation) so only our
-		// source-box crop is in effect, and place the visible top-left on-screen.
+		// Clear any stale tree clip (e.g. from a tag-out animation) and keep the
+		// surface at its normal border offset so its content lines up with the
+		// window box.
 		wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, NULL);
-		wlr_scene_node_set_position(&c->scene_surface->node, vl - nx, vt - ny);
-		ov_dest_w = vw;
-		ov_dest_h = vh;
+		wlr_scene_node_set_position(&c->scene_surface->node, bw, bw);
+		ov_dest_w = cw;
+		ov_dest_h = ch;
 		ov_clipped = true;
 	} else if (!c->overview_scene_surface) {
 		wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, &clip_box);
