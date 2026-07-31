@@ -1947,6 +1947,9 @@ int32_t toggleoverview(const Arg *arg) {
 		}
 	} else {
 
+		// Leaving overview: while the target workspace zooms back in, let the
+		// windows on the other workspaces slide out instead of vanishing.
+		selmon->ov_exiting = true;
 		selmon->tagset[selmon->seltags] = target;
 		wl_list_for_each(c, &clients, link) {
 			if (c && c->mon == selmon && !c->iskilling &&
@@ -1958,6 +1961,7 @@ int32_t toggleoverview(const Arg *arg) {
 	}
 
 	view(&(Arg){.ui = target}, false);
+	selmon->ov_exiting = false;
 
 	if (selmon->isoverview && config.ov_tab_mode && !selmon->is_jump_mode) {
 		focusstack(&(Arg){.i = 1});

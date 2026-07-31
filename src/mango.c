@@ -596,6 +596,9 @@ struct Monitor {
 	uint32_t ov_focus_tag; /* overview: center this (possibly empty) workspace
 							  even when it has no focusable window; 0 = follow
 							  the focused window */
+	bool ov_exiting;	   /* true only during the arrange that leaves overview,
+							  so windows on non-target workspaces slide out
+							  (instead of vanishing) as the view zooms back in */
 	Client *sel, *prevsel;
 	int32_t isoverview;
 	int32_t is_jump_mode;

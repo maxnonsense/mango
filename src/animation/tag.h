@@ -70,6 +70,46 @@ void set_arrange_visible(Monitor *m, Client *c, bool want_animation) {
 
 void set_tagout_animation(Monitor *m, Client *c) {
 
+	// Leaving overview: every non-target window slides out; its direction is
+	// decided by its own workspace relative to the one we land on (above ->
+	// out the near side, below -> out the far side). prevtag is meaningless
+	// here (it was the overview's 0), so don't run the normal guard.
+	if (m->ov_exiting) {
+		if (c->isglobal || c->isunglobal) {
+			c->animation.tagouting = false;
+			c->animation.tagouted = false;
+			c->animation.tagining = false;
+			c->animation.action = MOVE;
+			return;
+		}
+		bool going_forward =
+			get_tags_first_tag_num(c->tags) < m->pertag->curtag;
+		if (going_forward) {
+			c->pending = c->geom;
+			c->pending.x = config.tag_animation_direction == VERTICAL
+							   ? c->animation.current.x
+							   : MANGO_MIN(c->mon->m.x - c->geom.width,
+										   c->geom.x - c->mon->m.width);
+			c->pending.y = config.tag_animation_direction == VERTICAL
+							   ? MANGO_MIN(c->mon->m.y - c->geom.height,
+										   c->geom.y - c->mon->m.height)
+							   : c->animation.current.y;
+			resize(c, c->geom, 0);
+		} else {
+			c->pending = c->geom;
+			c->pending.x = config.tag_animation_direction == VERTICAL
+							   ? c->animation.current.x
+							   : MANGO_MAX(c->mon->m.x + c->mon->m.width,
+										   c->geom.x + c->mon->m.width);
+			c->pending.y = config.tag_animation_direction == VERTICAL
+							   ? MANGO_MAX(c->mon->m.y + c->mon->m.height,
+										   c->geom.y + c->mon->m.height)
+							   : c->animation.current.y;
+			resize(c, c->geom, 0);
+		}
+		return;
+	}
+
 	if ((c->isglobal || c->isunglobal) ||
 		(c->tags & (1u << (m->pertag->prevtag - 1)) &&
 		 c->tags & (1u << (m->pertag->curtag - 1)))) {
@@ -111,8 +151,9 @@ void set_tagout_animation(Monitor *m, Client *c) {
 
 void set_arrange_hidden(Monitor *m, Client *c, bool want_animation) {
 
-	if ((c->tags & (1u << (m->pertag->prevtag - 1))) &&
-		m->pertag->prevtag != 0 && m->pertag->curtag != 0 &&
+	if ((((c->tags & (1u << (m->pertag->prevtag - 1))) &&
+		  m->pertag->prevtag != 0 && m->pertag->curtag != 0) ||
+		 m->ov_exiting) &&
 		config.animations) {
 		c->animation.tagouting = true;
 		c->animation.tagining = false;
