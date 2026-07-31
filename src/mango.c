@@ -6945,6 +6945,12 @@ void unmapnotify(struct wl_listener *listener, void *data) {
 	Client *nextfocus = NULL;
 	Monitor *closed_on = c->mon;
 	uint32_t closed_tags = c->tags;
+	// In overview the block below fully decides post-close focus (a nearby
+	// window on the same workspace, or parking the camera on the now-empty
+	// one). setmon() further down would otherwise refocus focustop() -- the
+	// most-recently-used window on ANOTHER workspace -- and undo that, so
+	// suppress its focus grab in this case.
+	bool ov_close = c->mon && c->mon == selmon && c->mon->isoverview;
 	c->iskilling = 1;
 	struct ScrollerStackNode *target_node =
 		c->mon ? find_scroller_node(
@@ -7005,17 +7011,32 @@ void unmapnotify(struct wl_listener *listener, void *data) {
 			nextfocus = next_node->client;
 		} else if (prev_node && !c->swallowing) {
 			nextfocus = prev_node->client;
+		} else if (selmon->isoverview) {
+			// In overview curtag is 0, so the column-neighbour lookup above
+			// finds nothing and focustop() would jump to the most-recently-used
+			// window on ANOTHER workspace. Instead keep focus on the closed
+			// window's OWN workspace: pick the nearest remaining window there.
+			uint32_t ctag = get_tags_first_tag_num(closed_tags);
+			if (ctag >= 1 && ctag <= LENGTH(tags))
+				nextfocus = scroller_aligned_client(selmon, ctag, c);
 		} else {
 			nextfocus = focustop(selmon);
 		}
 
 		if (nextfocus) {
 			focusclient(nextfocus, 1);
-		}
-
-		if (!nextfocus && selmon->isoverview) {
-			Arg arg = {0};
-			toggleoverview(&arg);
+		} else if (selmon->isoverview) {
+			// The closed window's workspace is now empty. Stay in place by
+			// parking the camera on it, unless the whole monitor is empty (then
+			// there is nothing to show, so leave overview).
+			uint32_t ctag = get_tags_first_tag_num(closed_tags);
+			if (focustop(selmon) && ctag >= 1 && ctag <= LENGTH(tags)) {
+				selmon->ov_focus_tag = ctag;
+				arrange(selmon, false, false);
+			} else {
+				Arg arg = {0};
+				toggleoverview(&arg);
+			}
 		}
 	}
 
@@ -7038,7 +7059,7 @@ void unmapnotify(struct wl_listener *listener, void *data) {
 		client_group_detach(c);
 
 		wl_list_remove(&c->link);
-		setmon(c, NULL, 0, true);
+		setmon(c, NULL, 0, !ov_close);
 		wl_list_remove(&c->flink);
 	}
 
