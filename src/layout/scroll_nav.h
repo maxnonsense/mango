@@ -141,13 +141,18 @@ static void scroller_nav_rearrange(Monitor *m, uint32_t tag_a, uint32_t tag_b) {
 	arrange(m, false, false);
 }
 
-// Focus a window, mode-aware. focusclient already re-arranges (scroller in the
-// normal view, the camera in overview), so no explicit arrange is needed.
+// Focus a window, mode-aware. focusclient() usually re-arranges (scroller in the
+// normal view, the camera in overview), but it early-returns when the target is
+// already the focused surface -- which happens when navigating from an empty
+// workspace back to the one that still holds `sel`. In overview that would leave
+// the camera parked on the empty workspace, so re-run the camera explicitly.
 static void scroller_nav_focus(Monitor *m, Client *c) {
 	if (!c)
 		return;
 	m->ov_focus_tag = 0; /* following a real window again */
 	focusclient(c, 1);
+	if (m->isoverview)
+		arrange(m, false, false);
 	if (config.warpcursor)
 		warp_cursor(c);
 }
