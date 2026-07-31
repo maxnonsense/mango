@@ -1872,10 +1872,15 @@ int32_t toggleoverview(const Arg *arg) {
 		return 0;
 	}
 
+	// The workspace the overview camera is parked on (if any) before this
+	// toggle; captured before the reset below so exit can return to it.
+	uint32_t parked_tag = selmon->ov_focus_tag;
 	selmon->isoverview ^= 1;
 	selmon->ov_focus_tag = 0;
 	uint32_t target;
 	uint32_t visible_client_number = 0;
+	// If we enter overview from an empty workspace, center the camera on it.
+	uint32_t enter_empty_tag = 0;
 
 	if (!selmon->isoverview && selmon->is_jump_mode) {
 		finish_jump_mode(selmon);
@@ -1893,10 +1898,22 @@ int32_t toggleoverview(const Arg *arg) {
 			selmon->ovbk_current_tagset = selmon->tagset[selmon->seltags];
 			selmon->ovbk_prev_tagset = selmon->tagset[selmon->seltags ^ 1];
 			target = ~0 & TAGMASK;
+			// Entering from an empty workspace: there is no window to anchor
+			// the camera to, so remember the workspace and center on it below.
+			uint32_t curtag =
+				get_tags_first_tag_num(selmon->ovbk_current_tagset);
+			if (curtag >= 1 && curtag <= LENGTH(tags) &&
+				!get_tag_status(curtag, selmon))
+				enter_empty_tag = curtag;
 		} else {
 			selmon->isoverview ^= 1;
 			return 0;
 		}
+	} else if (!selmon->isoverview && parked_tag >= 1 &&
+			   parked_tag <= LENGTH(tags)) {
+		// Exiting while parked on a (possibly empty) workspace: stay on it
+		// instead of switching to the focused window's / previous workspace.
+		target = (1u << (parked_tag - 1)) & TAGMASK;
 	} else if (!selmon->isoverview && sel) {
 		target = get_tags_first_tag(sel->tags);
 	} else if (!selmon->isoverview && !sel) {
@@ -1944,6 +1961,14 @@ int32_t toggleoverview(const Arg *arg) {
 
 	if (selmon->isoverview && config.ov_tab_mode && !selmon->is_jump_mode) {
 		focusstack(&(Arg){.i = 1});
+	}
+
+	// Center the camera on the empty workspace we entered from. Done last so
+	// the view()/focusstack() above (which may focus a window elsewhere and
+	// reset ov_focus_tag) cannot clobber it.
+	if (selmon->isoverview && enter_empty_tag) {
+		selmon->ov_focus_tag = enter_empty_tag;
+		arrange(selmon, false, false);
 	}
 
 	fix_mon_tagset_from_overview(selmon);
