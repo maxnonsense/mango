@@ -1638,8 +1638,18 @@ void resize(Client *c, struct wlr_box geo, int32_t interact) {
 	if (c->scratchpad_switching_mon && c->isfloating)
 		c->animainit_geom = c->geom;
 
+	// The focused window normally zooms out from its real full-size slot (it
+	// filled the screen), so it is excluded from the in-place enter zoom. But
+	// when entering overview from an EMPTY workspace the focused window lives on
+	// another workspace -- its "real" slot is off-screen, so it would fly in
+	// from the top/bottom. Detect that (sel not on the workspace we entered
+	// from) and give it the in-place zoom like the other-workspace windows.
+	bool sel_on_enter_ws =
+		c->mon->sel &&
+		(c->mon->sel->tags & c->mon->ovbk_current_tagset & TAGMASK);
 	if (config.animations && config.ov_no_resize && c->mon->isoverview &&
-		c != c->mon->sel && c->animation.action == OVERVIEW)
+		(c != c->mon->sel || !sel_on_enter_ws) &&
+		c->animation.action == OVERVIEW)
 		set_overview_enter_animation(c);
 
 	if (!config.animations && config.ov_no_resize && c->mon->isoverview)
