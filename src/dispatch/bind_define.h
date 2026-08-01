@@ -2160,12 +2160,50 @@ int32_t scroller_stack(const Arg *arg) {
 	if (!selmon)
 		return 0;
 	Client *c = arg->tc ? arg->tc : selmon->sel;
-	if (!c || !c->mon || c->isfloating || !is_scroller_layout(selmon))
+	if (!c || !c->mon || c->isfloating)
+		return 0;
+	Monitor *m = c->mon;
+
+	if (!m->isoverview) {
+		if (!is_scroller_layout(selmon))
+			return 0;
+		Client *target_client = find_client_by_direction(c, arg, false);
+		return scroller_apply_stack(c, target_client, arg->i);
+	}
+
+	// In overview curtag is 0, and both find_client_by_direction() and
+	// scroller_apply_stack() key off the current tag. Run them in a temporary
+	// normal-view context for the window's OWN tag (windows keep their scaled
+	// overview geometry, so directions still resolve), then refresh the
+	// overview so the new stacking shows. overview_reflowing suppresses real
+	// client resizes while we borrow the non-overview code path.
+	uint32_t tag = get_tags_first_tag_num(c->tags);
+	if (!scroller_layout_on_tag(m, tag))
 		return 0;
 
-	Client *target_client = find_client_by_direction(c, arg, false);
+	int32_t save_ov = m->isoverview;
+	uint32_t save_ts0 = m->tagset[0], save_ts1 = m->tagset[1];
+	uint32_t save_seltags = m->seltags, save_curtag = m->pertag->curtag;
 
-	return scroller_apply_stack(c, target_client, arg->i);
+	m->isoverview = 0;
+	m->seltags = 0;
+	m->tagset[0] = (1u << (tag - 1)) & TAGMASK;
+	m->pertag->curtag = tag;
+	overview_reflowing = true;
+
+	Client *target_client = find_client_by_direction(c, arg, false);
+	scroller_apply_stack(c, target_client, arg->i);
+
+	overview_reflowing = false;
+	m->isoverview = save_ov;
+	m->tagset[0] = save_ts0;
+	m->tagset[1] = save_ts1;
+	m->seltags = save_seltags;
+	m->pertag->curtag = save_curtag;
+
+	overview_reflow_tag(m, (1u << (tag - 1)) & TAGMASK, true);
+	arrange(m, false, false);
+	return 0;
 }
 
 int32_t toggle_all_floating(const Arg *arg) {
