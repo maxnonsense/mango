@@ -337,6 +337,12 @@ typedef struct {
 	int32_t height;
 	struct fx_corner_radii corner_location;
 	bool should_scale;
+	// Live-overview monitor-edge crop: only set when a window overflows onto a
+	// NEIGHBOURING monitor. crop_* is the visible part in root-surface logical
+	// coordinates; the effect callback turns it into a texture source box so the
+	// part over the neighbour is cut off (no bleed).
+	bool ov_crop;
+	int32_t crop_x, crop_y, crop_w, crop_h;
 } BufferData;
 
 struct Client {
