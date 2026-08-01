@@ -462,7 +462,12 @@ void client_draw_shadow(Client *c, struct ivec2 offsets) {
 	};
 
 	int32_t left, right, top, bottom;
-	if (client_is_ignore_output_clip(c)) {
+	// In overview we still clip the shadow to the window's own monitor even
+	// though the content is deliberately left unclipped (it peeks off the screen
+	// edge): an unclipped shadow would otherwise spill onto a neighbouring
+	// monitor. At a plain screen edge the output clips it anyway, so this only
+	// matters at a shared monitor boundary.
+	if (client_is_ignore_output_clip(c) && !(c->mon && c->mon->isoverview)) {
 		left = right = top = bottom = 0;
 	} else {
 		right = GEZERO(absolute_shadow_box.x + absolute_shadow_box.width -
