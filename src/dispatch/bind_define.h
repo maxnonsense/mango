@@ -1975,6 +1975,14 @@ int32_t toggleoverview(const Arg *arg) {
 		arrange(selmon, false, false);
 	}
 
+	// The enter zoom is finished arranging; clear overining so a later re-center
+	// (focus switch in overview) slides cleanly instead of re-running the zoom.
+	if (selmon->isoverview) {
+		wl_list_for_each(c, &clients, link)
+			if (c->mon == selmon)
+				c->animation.overining = false;
+	}
+
 	fix_mon_tagset_from_overview(selmon);
 	refresh_monitors_workspaces_status(selmon);
 

@@ -122,6 +122,13 @@ void set_overview_enter_animation(Client *c) {
 	c->animainit_geom.height = geo.height * 1.2;
 	c->animainit_geom.x = geo.x + (geo.width - c->animainit_geom.width) / 2;
 	c->animainit_geom.y = geo.y + (geo.height - c->animainit_geom.height) / 2;
+	// Force the animation to start from this in-place "slightly bigger" origin.
+	// Windows on other workspaces were tag-hidden with a still-running animation
+	// (parked off-screen bottom/side), and client_commit() only resets
+	// animation.current to animainit_geom when no animation is running -- so
+	// without this they would zoom in from that stale off-screen spot instead of
+	// scaling down in place like the current workspace's windows.
+	c->animation.current = c->animainit_geom;
 }
 
 void set_client_open_animation(Client *c, struct wlr_box geo) {
@@ -1535,14 +1542,12 @@ void resize(Client *c, struct wlr_box geo, int32_t interact) {
 
 	if (c->animation.overining) {
 		c->animation.action = OVERVIEW;
-		// The overview enter zoom is a one-shot for the entering arrange. Clear
-		// the flag now so a later re-center (switching focus in overview)
-		// animates as a clean slide from the window's current position, instead
-		// of re-running the enter zoom from its new target position -- otherwise
-		// non-focused windows visibly jump. (overining was previously only
-		// cleared inside client_animation_next_tick, which is not reliably
-		// reached for overview windows.)
-		c->animation.overining = false;
+		// Keep overining set through the whole enter arrange: a window is
+		// resized twice (first to its full-size tiled slot, then to the scaled
+		// overview slot), and the enter-zoom origin must be computed from the
+		// LAST, scaled slot -- otherwise it flies in from 1.2x its full size.
+		// toggleoverview() clears the flag once the enter arrange is done, so a
+		// later re-center (focus switch in overview) still slides cleanly.
 	} else if (c->animation.action == OPEN && !c->animation.tagining &&
 			 !c->animation.tagouting && wlr_box_equal(&c->geom, &c->current))
 		; /* keep current action */
